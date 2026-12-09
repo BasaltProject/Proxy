@@ -97,7 +97,8 @@ bool ClientSession::startLimbo() {
         wire::protocol::login::LoginCompressionPacket{compressionThreshold_}.write(frame_);
         if (!queueNative(frame_.readable()))
             return false;
-        compression_ = compressionThreshold_;
+        if (clientProtocol_ != 0)
+            compression_ = compressionThreshold_;
     }
     state_ = State::kLimboLogin;
     wire::protocol::login::LoginFinishedPacket finished;
@@ -106,6 +107,8 @@ bool ClientSession::startLimbo() {
     for (const auto& property : profile_->properties)
         finished.gameProfile.properties.push_back({property.name, property.value, property.signature});
     finished.sessionId = wire::common::Uuid::random();
+    if (compressionThreshold_ >= 0)
+        finished.options = wire::protocol::login::connectionOption::kCompression;
     frame_.clear();
     wire::protocol::varInt::write(frame_, wire::protocol::login::LoginFinishedPacket::kId);
     if (!limboRun_->configures()) {
@@ -153,6 +156,7 @@ bool ClientSession::limboPacket(std::int32_t id, std::span<const std::uint8_t> r
     case State::kLimboLogin:
         if (id != wire::protocol::login::kLoginAcknowledgedId)
             return false;
+        compressAfterAcknowledgement();
         step = limboRun_->loginAcknowledged();
         state_ = State::kLimboConfiguration;
         if (!queueFramed(limboPackets_->configIntro))
@@ -187,7 +191,7 @@ bool ClientSession::limboKeepAlive(Clock::time_point now) {
         return true;
     if (const auto ping = limboRun_->pingDue(now)) {
         wire::io::ByteBuffer out;
-        wire::protocol::varInt::write(out, 0x3e);
+        wire::protocol::varInt::write(out, 0x3f);
         out.writeInt(*ping);
         if (!queuePacket(out.readable()))
             return false;

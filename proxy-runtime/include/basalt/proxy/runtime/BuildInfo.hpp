@@ -10,7 +10,7 @@ namespace basalt::proxy::runtime::buildInfo {
 /// The version comes from the build (`BASALT_VERSION`), so a release and its banner cannot drift apart.
 extern const std::string_view kVersion;
 
-inline constexpr std::string_view kMinecraftVersion = "26.3";
+inline constexpr std::string_view kMinecraftVersion = "26.4";
 
 inline constexpr std::int32_t kProtocolVersion = wire::multiversion::protocolVersions::kNative;
 

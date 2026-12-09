@@ -29,7 +29,7 @@ using wire::protocol::ProtocolState;
 constexpr std::int32_t kStoneState = 1;
 constexpr std::int32_t kSections = 24;
 constexpr std::int32_t kMinY = -64;
-constexpr std::int32_t kStartConfigurationId = 0x78;
+constexpr std::int32_t kStartConfigurationId = 0x79;
 constexpr std::int32_t kViewRadius = 1;
 
 struct Native {
@@ -57,7 +57,7 @@ std::vector<std::uint8_t> chunkSections() {
     ByteBuffer out;
     const std::vector<std::int32_t> stone(4096, kStoneState);
     const std::vector<std::int32_t> air(4096, 0);
-    const std::vector<std::int32_t> biome(64, 0);
+    const std::vector<std::int32_t> biome(4096, 0);
     for (std::int32_t section = 0; section < kSections; ++section) {
         const bool solid = (section * 16 + kMinY) < static_cast<std::int32_t>(kLimboFloorY);
         out.writeShort(solid ? 4096 : 0);

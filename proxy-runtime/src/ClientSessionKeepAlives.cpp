@@ -22,7 +22,7 @@ bool ClientSession::backendChallenge(bool ping) {
         keepAliveSent_ = Clock::now();
     }
     frame_.clear();
-    wire::protocol::varInt::write(frame_, ping ? (state_ == State::kConfiguration ? 0x05 : 0x3e)
+    wire::protocol::varInt::write(frame_, ping ? (state_ == State::kConfiguration ? 0x05 : 0x3f)
                                           : state_ == State::kConfiguration
                                               ? wire::protocol::configuration::KeepAlivePacket::kId
                                               : wire::protocol::play::PlayKeepAlivePacket::kClientboundId);

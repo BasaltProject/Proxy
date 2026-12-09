@@ -25,7 +25,7 @@ constexpr std::int32_t kLoginFinished = 2;
 constexpr std::int32_t kLoginPluginRequest = 4;
 constexpr std::int32_t kConfigurationPing = 0x05;
 constexpr std::size_t kMaxRelayFrame = 8 * 1024 * 1024;
-constexpr std::int32_t kPlayPing = 0x3d;
+constexpr std::int32_t kPlayPing = 0x3f;
 constexpr std::int32_t kPlayPong = 0x2d;
 
 [[nodiscard]] std::string textOf(wire::io::ByteBuffer& body) {

@@ -221,9 +221,9 @@ struct CandidateFixture {
 };
 
 std::vector<std::uint8_t> success() {
-    std::vector<std::uint8_t> result{41,   2,    0xf3, 0xd2, 0x8c, 0xb0, 0x72, 0x25, 0x3c, 0xb1, 0xba, 0xeb, 0x2d,
+    std::vector<std::uint8_t> result{42,   2,    0xf3, 0xd2, 0x8c, 0xb0, 0x72, 0x25, 0x3c, 0xb1, 0xba, 0xeb, 0x2d,
                                      0xad, 0xd2, 0xbe, 0x89, 0xae, 6,    'T',  'e',  's',  't',  'e',  'r',  0};
-    result.insert(result.end(), 16, 0);
+    result.insert(result.end(), 17, 0);
     return result;
 }
 
@@ -266,7 +266,7 @@ TEST_CASE("a session prepares a second backend while its public connection remai
     auto active = startActive(fixture);
     const auto finished = success();
     const std::vector<std::uint8_t> ack{1, 3};
-    const std::vector<std::uint8_t> keepalive{9, 0x2d, 0, 0, 0, 0, 0, 0, 0, 99};
+    const std::vector<std::uint8_t> keepalive{9, 0x2e, 0, 0, 0, 0, 0, 0, 0, 99};
     const auto skipNotice = [&](std::vector<std::uint8_t> bytes, std::size_t expected) {
         if (bytes.size() >= 2 && bytes[1] == basalt::wire::protocol::play::SystemChatPacket::kId) {
             bytes.erase(bytes.begin(), bytes.begin() + std::min<std::ptrdiff_t>(std::ssize(bytes), bytes[0] + 1));
@@ -281,7 +281,7 @@ TEST_CASE("a session prepares a second backend while its public connection remai
         REQUIRE(active.write(keepalive));
         auto reply = skipNotice(fixture.read(fixture.client, keepalive.size()), keepalive.size());
         REQUIRE(reply.size() == keepalive.size());
-        REQUIRE(reply[1] == 0x2d);
+        REQUIRE(reply[1] == 0x2e);
         reply[1] = 0x1c;
         REQUIRE(fixture.client.write(reply));
         auto expected = keepalive;
@@ -300,7 +300,8 @@ TEST_CASE("a session prepares a second backend while its public connection remai
     std::vector<std::uint8_t> cookie{14, 5, 12};
     cookie.insert(cookie.end(), key.begin(), key.end());
     const auto cookiePacket = [](std::string_view name, bool reply) {
-        std::vector<std::uint8_t> bytes{static_cast<std::uint8_t>(name.size() + (reply ? 3 : 2)), 0x15,
+        std::vector<std::uint8_t> bytes{static_cast<std::uint8_t>(name.size() + (reply ? 3 : 2)),
+                                        static_cast<std::uint8_t>(reply ? 0x15 : 0x16),
                                         static_cast<std::uint8_t>(name.size())};
         bytes.insert(bytes.end(), name.begin(), name.end());
         if (reply)
@@ -326,7 +327,7 @@ TEST_CASE("a session prepares a second backend while its public connection remai
         CHECK(session.accounted());
         return;
     }
-    cookie[1] = 0x15;
+    cookie[1] = 0x16;
     REQUIRE(fixture.read(fixture.client, cookie.size()) == cookie);
     std::vector<std::uint8_t> response{15, 0x15, 12};
     response.insert(response.end(), key.begin(), key.end());
@@ -356,7 +357,7 @@ TEST_CASE("a session prepares a second backend while its public connection remai
         fixture.forward(replacement);
         cookie[1] = 5;
         REQUIRE(replacement.write(cookie));
-        cookie[1] = 0x15;
+        cookie[1] = 0x16;
         REQUIRE(fixture.read(fixture.client, cookie.size()) == cookie);
         REQUIRE(fixture.client.write(response));
         response[1] = 4;
@@ -371,7 +372,7 @@ TEST_CASE("a session prepares a second backend while its public connection remai
     response[1] = 4;
     REQUIRE(fixture.read(candidate, response.size()) == response);
     if (ending == Ending::kReconfiguration) {
-        const std::vector<std::uint8_t> start{1, 0x78};
+        const std::vector<std::uint8_t> start{1, 0x79};
         REQUIRE(active.write(start));
         REQUIRE(fixture.read(fixture.client, start.size()) == start);
         CHECK(session.backendWatches()[2].handle < 0);
@@ -434,7 +435,7 @@ TEST_CASE("public configuration acknowledgements commit repeated A B A backend o
         return response;
     };
     const auto publishPack = [&](io::TcpConnection& peer, bool configuration) {
-        std::vector<std::uint8_t> packet{0, static_cast<std::uint8_t>(configuration ? 0x09 : 0x52)};
+        std::vector<std::uint8_t> packet{0, static_cast<std::uint8_t>(configuration ? 0x09 : 0x53)};
         packet.insert(packet.end(), originalPackId.begin(), originalPackId.end());
         constexpr std::string_view url = "https://example.invalid/pack.zip";
         packet.push_back(static_cast<std::uint8_t>(url.size()));
@@ -468,7 +469,7 @@ TEST_CASE("public configuration acknowledgements commit repeated A B A backend o
         }
         return packet;
     };
-    const auto oldQuery = cookie(0x15, false);
+    const auto oldQuery = cookie(0x16, false);
     REQUIRE(active.write(oldQuery));
     REQUIRE(fixture.read(fixture.client, oldQuery.size()) == oldQuery);
     const std::vector<std::uint8_t> finish{1, 3};
@@ -482,11 +483,11 @@ TEST_CASE("public configuration acknowledgements commit repeated A B A backend o
         const auto finished = success();
         REQUIRE(next.write(finished));
         fixture.pump([&] { return session.candidatePrepared(); });
-        const std::vector<std::uint8_t> oldKeepalive{9, 0x2d, 0, 0, 0, 0, 0, 0, 0, 44};
+        const std::vector<std::uint8_t> oldKeepalive{9, 0x2e, 0, 0, 0, 0, 0, 0, 0, 44};
         REQUIRE(active.write(oldKeepalive));
         REQUIRE(session.beginPreparedChange());
         CHECK_FALSE(session.beginPreparedChange());
-        REQUIRE(fixture.read(fixture.client, 2) == std::vector<std::uint8_t>{1, 0x78});
+        REQUIRE(fixture.read(fixture.client, 2) == std::vector<std::uint8_t>{1, 0x79});
         preferences[8] = static_cast<std::uint8_t>(preferences[8] + 4);
         auto acknowledgement = preferences;
         acknowledgement.insert(acknowledgement.end(), {1, 0x10});
@@ -526,18 +527,18 @@ TEST_CASE("public configuration acknowledgements commit repeated A B A backend o
         REQUIRE(fixture.read(next, finish.size()) == finish);
         REQUIRE(fixture.client.write(responseForPack(currentPack, false, 0)));
         REQUIRE(fixture.read(next, 19) == responseForPack(originalPackId, false, 0));
-        const std::vector<std::uint8_t> keepalive{9, 0x2d, 0, 0, 0,
+        const std::vector<std::uint8_t> keepalive{9, 0x2e, 0, 0, 0,
                                                   0, 0,    0, 0, static_cast<std::uint8_t>(100 + target)};
         REQUIRE(next.write(keepalive));
         auto response = fixture.read(fixture.client, keepalive.size());
         REQUIRE(response.size() == keepalive.size());
-        REQUIRE(response[1] == 0x2d);
+        REQUIRE(response[1] == 0x2e);
         response[1] = 0x1c;
         REQUIRE(fixture.client.write(response));
         auto expectedResponse = keepalive;
         expectedResponse[1] = 0x1c;
         REQUIRE(fixture.read(next, expectedResponse.size()) == expectedResponse);
-        std::vector<std::uint8_t> removal{18, 0x51, 1};
+        std::vector<std::uint8_t> removal{18, 0x52, 1};
         removal.insert(removal.end(), originalPackId.begin(), originalPackId.end());
         REQUIRE(next.write(removal));
         std::copy(currentPack.begin(), currentPack.end(), removal.begin() + 3);
@@ -549,7 +550,7 @@ TEST_CASE("public configuration acknowledgements commit repeated A B A backend o
         afterRemoval.insert(afterRemoval.end(), replacementAccepted.begin(), replacementAccepted.end());
         REQUIRE(fixture.client.write(afterRemoval));
         REQUIRE(fixture.read(next, 19) == responseForPack(originalPackId, false, 3));
-        const std::vector<std::uint8_t> removeAll{2, 0x51, 0};
+        const std::vector<std::uint8_t> removeAll{2, 0x52, 0};
         REQUIRE(next.write(removeAll));
         REQUIRE(fixture.read(fixture.client, removeAll.size()) == removeAll);
         REQUIRE(next.write(keepalive));

@@ -44,7 +44,7 @@ TEST_CASE("public listener handles fragmented handshake and pipelined status/pon
     REQUIRE(offset + jsonLength <= response.size());
     const std::string json(response.begin() + static_cast<std::ptrdiff_t>(offset),
                            response.begin() + static_cast<std::ptrdiff_t>(offset + jsonLength));
-    CHECK(json.find("\"protocol\":777") != std::string::npos);
+    CHECK(json.find("\"protocol\":778") != std::string::npos);
     CHECK(json.find("\"online\":0") != std::string::npos);
     offset += jsonLength;
     CHECK(offset == frameStart + frameLength);
@@ -142,16 +142,23 @@ TEST_CASE("online key exchange runs session lookup on a worker and encrypts subs
     auto config = settings();
     bool transfer = false;
     SUBCASE("normal login") {}
+    bool older = false;
+    SUBCASE("a 26.3 client still gets the RSA exchange") { older = true; }
     SUBCASE("accepted transfer still performs Mojang authentication") {
         config.network.acceptTransfers = true;
         transfer = true;
     }
     Running server{config, std::move(services)};
     auto client = server.connect();
-    loginStart(client, server.runtime.port(), transfer ? 3 : 2);
-    const auto secret = keyResponse(client);
+    loginStart(client, server.runtime.port(), transfer ? 3 : 2, older ? 0x89 : 0x8a);
+    std::optional<Cfb8Cipher> decrypt;
+    if (older) {
+        decrypt = Cfb8Cipher::create(keyResponse(client));
+    } else {
+        const auto secret = encryptedLogin(client);
+        decrypt = Cfb8Cipher::create(secret.key, secret.iv);
+    }
     auto response = receive(client, 1, true);
-    auto decrypt = Cfb8Cipher::create(secret);
     REQUIRE(decrypt);
     decrypt->decrypt(response);
     CHECK(fetched.load());

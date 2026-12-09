@@ -6,6 +6,7 @@
 #include <basalt/wire/common/json/Json.hpp>
 #include <basalt/wire/common/placeholder/Placeholders.hpp>
 #include <basalt/wire/multiversion/ProtocolVersions.hpp>
+#include <basalt/wire/multiversion/java/OlderCommands.hpp>
 #include <basalt/wire/protocol/ProtocolBuffer.hpp>
 #include <basalt/wire/protocol/VarInt.hpp>
 #include <basalt/wire/protocol/login/LoginPackets.hpp>
@@ -31,26 +32,23 @@ constexpr std::size_t kMaxAddedNodes = 512;
     using Kind = PlayerCommandSpec::Kind;
     switch (argument.kind) {
     case Kind::kText:
-        return play::ArgumentParser{
-            play::argumentType::kBrigadierString,
-            play::ArgumentParser::StringProperties{play::ArgumentParser::StringKind::GreedyPhrase}};
+        return play::ArgumentParser{play::argumentType::kGreedyString};
     case Kind::kInt: {
         play::ArgumentParser::Bounds<std::int32_t> bounds;
         if (argument.min)
             bounds.min = static_cast<std::int32_t>(std::clamp<std::int64_t>(*argument.min, INT32_MIN, INT32_MAX));
         if (argument.max)
             bounds.max = static_cast<std::int32_t>(std::clamp<std::int64_t>(*argument.max, INT32_MIN, INT32_MAX));
-        return play::ArgumentParser{play::argumentType::kBrigadierInteger, bounds};
+        return play::ArgumentParser{play::argumentType::kInteger, bounds};
     }
     case Kind::kFloat:
-        return play::ArgumentParser{play::argumentType::kBrigadierDouble, play::ArgumentParser::Bounds<double>{}};
+        return play::ArgumentParser{play::argumentType::kDouble, play::ArgumentParser::Bounds<double>{}};
     case Kind::kBool:
-        return play::ArgumentParser{play::argumentType::kBrigadierBool};
+        return play::ArgumentParser{play::argumentType::kBool};
     case Kind::kWord:
         break;
     }
-    return play::ArgumentParser{play::argumentType::kBrigadierString,
-                                play::ArgumentParser::StringProperties{play::ArgumentParser::StringKind::SingleWord}};
+    return play::ArgumentParser{play::argumentType::kWord};
 }
 
 } // namespace
@@ -62,7 +60,13 @@ bool ClientSession::relayCommandTree(std::span<const std::uint8_t> original) {
         return queuePacket(original);
     wire::io::ByteBuffer view;
     view.writeBytes(frame_.readable());
-    auto tree = play::CommandsPacket::read(view);
+    namespace java = wire::multiversion::java;
+    // A raw backend is older than 26.4, whose argument types and suggestions are numbered differently.
+    std::optional<play::CommandsPacket> tree;
+    if (!rawNow())
+        tree = play::CommandsPacket::read(view);
+    else if (const auto older = java::commands777::CommandsPacket::read(view))
+        tree = java::olderCommands::from26_3(*older);
     if (!tree || view.readableBytes() != 0 || tree->rootIndex < 0 ||
         static_cast<std::size_t>(tree->rootIndex) >= tree->nodes.size())
         return queuePacket(original);
@@ -112,7 +116,7 @@ bool ClientSession::relayCommandTree(std::span<const std::uint8_t> original) {
             node.name = argument.name;
             node.parser = parserOf(argument);
             if (argument.suggest)
-                node.suggestionId = "minecraft:ask_server";
+                node.suggestion = play::CommandSuggestionProvider{};
             node.executable = i + 1 >= firstOptional;
             tree->nodes.push_back(std::move(node));
             tree->nodes[static_cast<std::size_t>(at)].children.push_back(index);
@@ -123,7 +127,10 @@ bool ClientSession::relayCommandTree(std::span<const std::uint8_t> original) {
     }
     wire::io::ByteBuffer out;
     wire::protocol::varInt::write(out, play::CommandsPacket::kId);
-    tree->write(out);
+    if (rawNow())
+        java::olderCommands::from26_4(*tree).write(out);
+    else
+        tree->write(out);
     return queuePacket(out.readable());
 }
 

@@ -170,7 +170,7 @@ TEST_CASE("a 26.2 backend and client share ids that renumber to the session numb
     io::ByteBuffer back;
     REQUIRE(ids.apply(IdRenumbering::Flow::kBackendToSession, kPlay, keepAlive, session) ==
             IdRenumbering::Outcome::kRenumbered);
-    CHECK(session.readable()[0] == 0x2d);
+    CHECK(session.readable()[0] == 0x2e);
     REQUIRE(ids.apply(IdRenumbering::Flow::kSessionToClient, kPlay, session.readable(), back) ==
             IdRenumbering::Outcome::kRenumbered);
     CHECK(std::ranges::equal(back.readable(), keepAlive));

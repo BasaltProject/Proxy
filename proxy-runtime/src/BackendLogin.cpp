@@ -10,6 +10,7 @@
 #include <basalt/wire/auth/LoginAuthentication.hpp>
 #include <basalt/wire/auth/forwarding/LegacyForwarding.hpp>
 #include <basalt/wire/common/logging/Logger.hpp>
+#include <basalt/wire/multiversion/ProtocolVersions.hpp>
 #include <basalt/wire/protocol/PacketFraming.hpp>
 #include <basalt/wire/protocol/VarInt.hpp>
 #include <basalt/wire/protocol/handshake/HandshakePacket.hpp>
@@ -52,7 +53,8 @@ std::expected<void, BackendLoginError> BackendLogin::start(const config::Backend
         return std::unexpected(BackendLoginError::kUnsupported);
     if (backend.forwarding == wire::auth::forwarding::ForwardingMode::Basalt && (!native || native->proxyId.empty()))
         return std::unexpected(BackendLoginError::kUnsupported);
-    if (!wire::auth::validLoginName(profile.name) || virtualHost.empty() || virtualHost.size() > 255 ||
+    if (!wire::auth::validLoginName(profile.name) || virtualHost.empty() ||
+        virtualHost.size() > static_cast<std::size_t>(protocol::handshake::HandshakePacket::kMaxHostLength) ||
         virtualHost.find('\0') != std::string_view::npos)
         return std::unexpected(BackendLoginError::kMalformed);
     const std::string_view virtualHostText = virtualHost;
@@ -132,6 +134,66 @@ void BackendLogin::retire() {
 
 bool BackendLogin::inLogin() const { return phase_ == Phase::kLogin || phase_ == Phase::kLoginAccepted; }
 
+bool BackendLogin::defersOptions() const { return protocol_ > wire::multiversion::protocolVersions::kV26_3; }
+
+std::expected<void, BackendLoginError> BackendLogin::exchangeKey(wire::io::ByteBuffer& packet) {
+    namespace protocol = wire::protocol;
+    const auto offer = protocol::login::ExchangeKeyPacket::read(packet);
+    if (!offer || packet.readableBytes() != 0 || phase_ != Phase::kLogin || sessionKeys_ || encryptor_)
+        return std::unexpected(BackendLoginError::kMalformed);
+    // An online-mode backend wants the player's own session token, which no proxy holds.
+    if (offer->shouldAuthenticate)
+        return std::unexpected(BackendLoginError::kUnsupported);
+    const auto exchange = wire::auth::KeyExchange::generate();
+    if (!exchange)
+        return std::unexpected(BackendLoginError::kIo);
+    sessionKeys_ = exchange->asClient(offer->publicKey, {.protocol = protocol_,
+                                                         .salt = offer->salt,
+                                                         .authenticate = false,
+                                                         .serverName = offer->serverId,
+                                                         .clientName = profile_->name});
+    if (!sessionKeys_)
+        return std::unexpected(BackendLoginError::kMalformed);
+    const auto own = exchange->publicKeyDer();
+    wire::io::ByteBuffer reply;
+    protocol::varInt::write(reply, protocol::login::ExchangeReplyPacket::kId);
+    protocol::login::ExchangeReplyPacket{{own.begin(), own.end()}, sessionKeys_->signature}.write(reply);
+    return queue(reply.readable());
+}
+
+std::expected<void, BackendLoginError> BackendLogin::applyOptions(wire::io::ByteBuffer& packet) {
+    namespace protocol = wire::protocol;
+    namespace option = protocol::login::connectionOption;
+    const auto apply = protocol::login::ApplyOptionsPacket::read(packet);
+    if (!apply || packet.readableBytes() != 0 || phase_ != Phase::kLogin || input_.readableBytes() != 0)
+        return std::unexpected(BackendLoginError::kMalformed);
+    const bool encrypts = (apply->options & option::kEncryption) != 0;
+    const bool compresses = (apply->options & option::kCompression) != 0;
+    if ((encrypts && !sessionKeys_) || (compresses && !offeredCompression_))
+        return std::unexpected(BackendLoginError::kMalformed);
+    if (encrypts) {
+        const auto& inbound = sessionKeys_->serverToClient;
+        decryptor_ = wire::auth::Cfb8Cipher::create(inbound.key, inbound.iv);
+        if (!decryptor_)
+            return std::unexpected(BackendLoginError::kIo);
+    }
+    if (compresses)
+        compression_ = offeredCompression_;
+    const std::array<std::uint8_t, 1> applied{protocol::login::kOptionsAppliedId};
+    if (auto queued = queue(applied); !queued)
+        return queued;
+    if (encrypts) {
+        const auto& outbound = sessionKeys_->clientToServer;
+        encryptor_ = wire::auth::Cfb8Cipher::create(outbound.key, outbound.iv);
+        sessionKeys_.reset();
+        if (!encryptor_)
+            return std::unexpected(BackendLoginError::kIo);
+    }
+    if (compresses)
+        outCompression_ = offeredCompression_;
+    return {};
+}
+
 bool BackendLogin::advance(Phase from, Phase to) {
     if (phase_ != from)
         return false;
@@ -142,6 +204,7 @@ bool BackendLogin::advance(Phase from, Phase to) {
 bool BackendLogin::acknowledgeLogin() {
     if (!advance(Phase::kLoginAccepted, Phase::kConfiguration))
         return false;
+    outCompression_ = compression_;
     backendConfig_ = nullptr;
     profile_ = nullptr;
     remoteAddress_ = {};
@@ -192,18 +255,21 @@ std::expected<void, BackendLoginError> BackendLogin::queue(std::span<const std::
         packet = wrapped_.readable();
     }
     output_.discardReadBytes();
-    const auto maximum = compression_ ? wire::protocol::packetFraming::kMaxUncompressedSize
-                                      : wire::protocol::packetFraming::kMaxFrameSize;
+    const auto maximum = outCompression_ ? wire::protocol::packetFraming::kMaxUncompressedSize
+                                         : wire::protocol::packetFraming::kMaxFrameSize;
     if (packet.size() > static_cast<std::size_t>(maximum))
         return std::unexpected(BackendLoginError::kLimit);
     const auto room = packet.size() + packet.size() / 1000 + 64;
     if ((inLogin() && (output_.writerIndex() > loginLimit || room > loginLimit - output_.writerIndex())) ||
         !output_.tryReserve(room))
         return std::unexpected(BackendLoginError::kLimit);
-    auto written = compression_ ? wire::protocol::packetFraming::writeCompressed(output_, packet, *compression_)
-                                : wire::protocol::packetFraming::writeUncompressed(output_, packet);
+    const auto offset = output_.writerIndex();
+    auto written = outCompression_ ? wire::protocol::packetFraming::writeCompressed(output_, packet, *outCompression_)
+                                   : wire::protocol::packetFraming::writeUncompressed(output_, packet);
     if (!written)
         return std::unexpected(BackendLoginError::kLimit);
+    if (encryptor_)
+        encryptor_->encrypt(output_.mutableSpan(offset));
     relayCounters().towardBackends.fetch_add(packet.size(), std::memory_order_relaxed);
     return {};
 }
@@ -250,6 +316,8 @@ std::expected<std::span<const std::uint8_t>, BackendLoginError> BackendLogin::re
             return std::unexpected(BackendLoginError::kIo);
         if (read && *read == 0)
             return std::unexpected(BackendLoginError::kIo);
+        if (read && decryptor_)
+            decryptor_->decrypt(std::span{chunk}.first(*read));
         if (read)
             input_.writeBytes(std::span{chunk}.first(*read));
     }
@@ -300,6 +368,16 @@ std::expected<std::span<const std::uint8_t>, BackendLoginError> BackendLogin::re
         const auto id = wire::protocol::varInt::read(frame_);
         if (frame_.failed())
             return std::unexpected(BackendLoginError::kMalformed);
+        if (inLogin() && defersOptions() &&
+            (id == wire::protocol::login::ExchangeKeyPacket::kId ||
+             id == wire::protocol::login::ApplyOptionsPacket::kId)) {
+            const auto handled =
+                id == wire::protocol::login::ExchangeKeyPacket::kId ? exchangeKey(frame_) : applyOptions(frame_);
+            if (!handled)
+                return std::unexpected(handled.error());
+            frame_.clear();
+            continue;
+        }
         if (!inLogin() || id != wire::protocol::login::LoginCompressionPacket::kId) {
             return body;
         }
@@ -308,9 +386,9 @@ std::expected<std::span<const std::uint8_t>, BackendLoginError> BackendLogin::re
             return std::unexpected(BackendLoginError::kMalformed);
         compressionNegotiated_ = true;
         if (compression->threshold >= 0)
-            compression_ = compression->threshold;
-        else
-            compression_.reset();
+            offeredCompression_ = compression->threshold;
+        if (!defersOptions())
+            compression_ = outCompression_ = offeredCompression_;
     }
 }
 

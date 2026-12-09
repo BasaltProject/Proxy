@@ -18,18 +18,18 @@ namespace {
 
 namespace play = wire::protocol::play;
 
-constexpr std::int32_t kPlayCookieRequestId = 0x15;
-constexpr std::int32_t kPlayCookieStoreId = 0x7a;
+constexpr std::int32_t kPlayCookieRequestId = 0x16;
+constexpr std::int32_t kPlayCookieStoreId = 0x7b;
 constexpr std::size_t kMaxPluginCookieRequests = 8;
 constexpr std::size_t kMaxPluginTabEntries = 80;
 constexpr std::int32_t kConfigClearDialogId = 0x12;
 constexpr std::int32_t kConfigShowDialogId = 0x13;
-constexpr std::int32_t kPlayClearDialogId = 0x8e;
-constexpr std::int32_t kPlayShowDialogId = 0x8f;
-constexpr std::int32_t kPlayServerLinksId = 0x8c;
+constexpr std::int32_t kPlayClearDialogId = 0x8f;
+constexpr std::int32_t kPlayShowDialogId = 0x90;
+constexpr std::int32_t kPlayServerLinksId = 0x8d;
 constexpr std::int32_t kConfigServerLinksId = 0x11;
 constexpr std::size_t kMaxBackendLinkBytes = 64 * 1024;
-constexpr std::int32_t kPlayChatCompletionsId = 0x17;
+constexpr std::int32_t kPlayChatCompletionsId = 0x18;
 constexpr std::size_t kMaxServerLinks = 64;
 constexpr std::size_t kMaxChatCompletions = 256;
 
@@ -256,7 +256,10 @@ bool ClientSession::applyHud(const PlayerHud& action) {
         if (transfer->host.empty() || transfer->host.size() > 255 || transfer->port < 1 || transfer->port > 65535)
             return false;
         frame(out, play::TransferPacket::kId, play::TransferPacket{transfer->host, transfer->port});
-        return send();
+        if (!rawNow())
+            return send();
+        // A raw client is older than 26.4, whose transfer has no property map after the port.
+        return queuePacket(out.readable().first(out.readableBytes() - 1));
     }
     if (const auto* pack = std::get_if<HudResourcePack>(&action))
         return applyResourcePack(*pack);

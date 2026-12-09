@@ -29,7 +29,7 @@ ClientSession::CookiePublication ClientSession::publishCookieRequest(BackendLogi
         !pendingCookies_.add(key, cookieCache_.lookup(key).storeRevision, source.attempt()))
         return CookiePublication::kUnavailable;
     const auto id =
-        initial ? wire::protocol::cookie::RequestPacket::kLoginId : (state_ == State::kConfiguration ? 0x00 : 0x15);
+        initial ? wire::protocol::cookie::RequestPacket::kLoginId : (state_ == State::kConfiguration ? 0x00 : 0x16);
     wire::protocol::varInt::write(frame_, id);
     wire::protocol::writeString(frame_, key);
     if (!queuePacket(frame_.readable()))

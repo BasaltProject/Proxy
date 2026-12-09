@@ -16,7 +16,7 @@ namespace basalt::proxy::runtime::detail {
 namespace {
 constexpr int kMaxTapDepth = 2;
 constexpr std::int32_t kConfigurationAcknowledgedPlayId = 0x10;
-constexpr std::int32_t kStartConfigurationPlayId = 0x78;
+constexpr std::int32_t kStartConfigurationPlayId = 0x79;
 
 [[nodiscard]] bool contains(std::span<const std::int32_t> ids, std::int32_t id) {
     return std::ranges::find(ids, id) != ids.end();
@@ -79,6 +79,7 @@ std::optional<wire::plugins::PacketPhase> ClientSession::tapPhase() const {
     case State::LoginStart:
     case State::Key:
     case State::Authenticating:
+    case State::kApplyingOptions:
     case State::kBackendLogin:
     case State::kCookieResponse:
     case State::kLoginAck:
@@ -95,7 +96,8 @@ std::optional<wire::plugins::PacketPhase> ClientSession::tapPhase() const {
 // Packets whose bytes the proxy itself answers or acts on are shown but cannot be cancelled or edited.
 bool ClientSession::tapEditable(bool serverbound, std::int32_t id) const {
     if (legacyRaw_ || state_ == State::LoginStart || state_ == State::Key || state_ == State::Authenticating ||
-        state_ == State::kBackendLogin || state_ == State::kCookieResponse || state_ == State::kLoginAck)
+        state_ == State::kApplyingOptions || state_ == State::kBackendLogin || state_ == State::kCookieResponse ||
+        state_ == State::kLoginAck)
         return false;
     namespace configuration = wire::protocol::configuration;
     namespace play = wire::protocol::play;
@@ -117,11 +119,11 @@ bool ClientSession::tapEditable(bool serverbound, std::int32_t id) const {
     static constexpr std::int32_t kToBackend[] = {kConfigurationAcknowledgedPlayId,
                                                   play::PlayKeepAlivePacket::kServerboundId, 0x2d, 0x15, 0x32};
     static constexpr std::int32_t kToClient[] = {play::PlayKeepAlivePacket::kClientboundId,
-                                                 0x3d,
-                                                 0x15,
-                                                 0x50,
-                                                 0x51,
-                                                 0x7a,
+                                                 0x3f,
+                                                 0x16,
+                                                 0x52,
+                                                 0x53,
+                                                 0x7b,
                                                  kStartConfigurationPlayId,
                                                  play::TransferPacket::kId,
                                                  play::PlayDisconnectPacket::kId};

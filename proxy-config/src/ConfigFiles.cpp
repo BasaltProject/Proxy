@@ -10,7 +10,7 @@ namespace basalt::proxy::config {
 wire::config::ConfigDirectory configDirectory(std::string_view directory) {
     return wire::config::ConfigDirectory{
         std::string{directory}, wire::common::Logger{"Config"},
-        wire::config::UpgradeRules{.version = "26.3",
+        wire::config::UpgradeRules{.version = "26.4",
                                    .files = {{"proxy.toml",
                                               {"network", "runtime", "admission", "forwarding", "logging", "bedrock",
                                                "reload", "translation", "access", "general", "query", "plugins"}}}}};

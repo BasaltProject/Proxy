@@ -101,7 +101,7 @@ void BedrockSession::addEntity(const play::SpawnEntityPacket& spawn) {
     if (packet->entityType != play::SpawnEntityPacket::kPlayerEntityType) {
         const std::string_view path = play::javaEntityTypeName(packet->entityType);
         const std::string javaType = "minecraft:" + std::string{path};
-        const std::string_view name = bedrock::bedrockEntityName(javaType);
+        const std::string_view name = bedrock::bedrockEntityName(javaType, connection_.protocolVersion());
         if (path.empty() || name.empty())
             return;
         const play::EntityDimensions box = play::javaEntityDimensions(path).value_or(play::EntityDimensions{});

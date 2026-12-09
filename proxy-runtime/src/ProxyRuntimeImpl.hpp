@@ -180,7 +180,7 @@ struct ProxyRuntime::Impl {
                 runtime.config.network.onlineMode, runtime.config.network.preventClientProxyConnections,
                 runtime.key ? runtime.key->publicKeyDer() : std::span<const std::uint8_t>{},
                 runtime.authenticationFailure,
-                [this, id](wire::auth::OnlineLoginRequest request) { return authenticate(id, std::move(request)); },
+                [this, id](detail::AuthenticationRequest request) { return authenticate(id, std::move(request)); },
                 snapshot->routes,
                 [this, id, snapshot](detail::BackendAttempt attempt, Clock::time_point deadline) {
                     const auto found = sessions.find(id);
@@ -244,7 +244,7 @@ struct ProxyRuntime::Impl {
                 (void)loop.wake();
         }
 
-        std::optional<std::stop_source> authenticate(std::uint64_t id, wire::auth::OnlineLoginRequest request) {
+        std::optional<std::stop_source> authenticate(std::uint64_t id, detail::AuthenticationRequest request) {
             if (!runtime.key || !runtime.workers)
                 return std::nullopt;
             auto storage = runtime.buffers.acquire(Session::kAuthenticationBytes);
@@ -255,8 +255,17 @@ struct ProxyRuntime::Impl {
                 std::move(*storage), std::unexpected(wire::auth::LoginAuthenticationFailure{Error::Unavailable, {}})});
             auto submitted = runtime.workers->submit(
                 [this, id, request = std::move(request), reply](std::stop_token stop) {
-                    reply->result =
-                        wire::auth::authenticateLogin(*runtime.key, request, stop, runtime.services.authentication);
+                    const auto& login = request.login;
+                    if (request.sessionHash.empty()) {
+                        reply->result =
+                            wire::auth::authenticateLogin(*runtime.key, login, stop, runtime.services.authentication);
+                    } else if (auto profile = wire::auth::authenticateSession(login.name, login.address,
+                                                                              request.sessionHash, login.deadline, stop,
+                                                                              runtime.services.authentication)) {
+                        reply->result = wire::auth::AuthenticatedLogin{{}, std::move(*profile)};
+                    } else {
+                        reply->result = std::unexpected(wire::auth::LoginAuthenticationFailure{profile.error(), {}});
+                    }
                     publishAuthentication(id, reply);
                 },
                 [this, id, reply](std::exception_ptr) { publishAuthentication(id, reply); },

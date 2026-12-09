@@ -3,8 +3,12 @@
 #include <basalt/proxy/config/ProxyConfig.hpp>
 #include <basalt/proxy/runtime/ProxyRuntime.hpp>
 #include <basalt/wire/auth/Cfb8Cipher.hpp>
+#include <basalt/wire/auth/KeyExchange.hpp>
+#include <basalt/wire/io/ByteBuffer.hpp>
 #include <basalt/wire/io/EventLoop.hpp>
 #include <basalt/wire/io/TcpSocket.hpp>
+#include <basalt/wire/protocol/VarInt.hpp>
+#include <basalt/wire/protocol/login/LoginPackets.hpp>
 
 #include <doctest.h>
 
@@ -97,10 +101,11 @@ inline std::vector<std::uint8_t> receive(io::TcpConnection& client, std::size_t 
     throw std::runtime_error("fixture receive deadline expired");
 }
 
-inline std::array<std::uint8_t, 17> handshake(std::uint16_t port, std::uint8_t intent = 1) {
+inline std::array<std::uint8_t, 17> handshake(std::uint16_t port, std::uint8_t intent = 1,
+                                              std::uint8_t version = 0x8a) {
     return {16,
             0,
-            0x89,
+            version,
             0x06,
             9,
             'l',
@@ -130,8 +135,9 @@ inline std::uint32_t integer(const std::vector<std::uint8_t>& bytes, std::size_t
     throw std::runtime_error("fixture response had an oversized VarInt");
 }
 
-inline void loginStart(io::TcpConnection& client, std::uint16_t port, std::uint8_t intent = 2) {
-    const auto hello = handshake(port, intent);
+inline void loginStart(io::TcpConnection& client, std::uint16_t port, std::uint8_t intent = 2,
+                       std::uint8_t version = 0x8a) {
+    const auto hello = handshake(port, intent, version);
     if (!client.writeSome(hello))
         throw std::runtime_error("fixture login handshake failed");
     std::array<std::uint8_t, 25> login{};
@@ -178,6 +184,38 @@ inline basalt::wire::auth::LoginSecret keyResponse(io::TcpConnection& client, bo
     if (!client.writeSome(packet))
         throw std::runtime_error("fixture key response failed");
     return secret;
+}
+
+/// The 26.4 key exchange as a client, up to the acknowledgement that turns encryption on.
+inline basalt::wire::auth::StreamSecret encryptedLogin(io::TcpConnection& client) {
+    namespace auth = basalt::wire::auth;
+    namespace protocol = basalt::wire::protocol;
+    const auto offer = receive(client, 63);
+    io::ByteBuffer in;
+    in.writeBytes(offer);
+    static_cast<void>(protocol::varInt::read(in));
+    static_cast<void>(protocol::varInt::read(in));
+    const auto key = protocol::login::ExchangeKeyPacket::read(in);
+    const auto exchange = auth::KeyExchange::generate();
+    if (!key || !exchange)
+        throw std::runtime_error("fixture key offer malformed");
+    const auto keys = exchange->asClient(
+        key->publicKey, {.protocol = 778, .salt = key->salt, .serverName = key->serverId, .clientName = "Tester"});
+    if (!keys)
+        throw std::runtime_error("fixture key agreement failed");
+    const auto own = exchange->publicKeyDer();
+    io::ByteBuffer reply;
+    protocol::varInt::write(reply, protocol::login::ExchangeReplyPacket::kId);
+    protocol::login::ExchangeReplyPacket{{own.begin(), own.end()}, keys->signature}.write(reply);
+    std::vector<std::uint8_t> framed{static_cast<std::uint8_t>(reply.readableBytes())};
+    framed.insert(framed.end(), reply.readable().begin(), reply.readable().end());
+    if (!client.writeSome(framed))
+        throw std::runtime_error("fixture key reply failed");
+    if (receive(client, 3) != std::vector<std::uint8_t>{2, 6, 1})
+        throw std::runtime_error("fixture proxy did not ask to apply encryption");
+    if (!client.writeSome(std::array<std::uint8_t, 2>{1, 5}))
+        throw std::runtime_error("fixture options reply failed");
+    return keys->serverToClient;
 }
 
 inline basalt::wire::auth::HttpsResponse fakeProfile() {

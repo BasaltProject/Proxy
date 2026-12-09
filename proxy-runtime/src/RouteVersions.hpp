@@ -16,7 +16,7 @@ enum class RouteRefusal { kClientUnsupported, kBackendUnsupported, kNoTranslatio
 [[nodiscard]] bool backendVerified(std::int32_t protocol) noexcept;
 
 /// From 26.2 the login success packet ends with the session id; 1.20.5 to 1.21.1 end with a strict-errors flag.
-enum class LoginFinishedTail { kSessionId, kNone, kStrictErrorsFlag };
+enum class LoginFinishedTail { kOptions, kSessionId, kNone, kStrictErrorsFlag };
 [[nodiscard]] LoginFinishedTail loginFinishedTail(std::int32_t protocol) noexcept;
 
 /// The protocol a backend is spoken to in: its own, or the player's when it follows the client.

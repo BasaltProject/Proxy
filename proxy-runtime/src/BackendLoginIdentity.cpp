@@ -47,14 +47,14 @@ BackendLogin::acceptLogin(wire::io::ByteBuffer& packet) {
     frame_.clear();
     if (!frame_.tryReserve(body.size()))
         return std::unexpected(BackendLoginError::kLimit);
-    if (!frame_.tryReserve(body.size() + 16))
+    if (!frame_.tryReserve(body.size() + 17))
         return std::unexpected(BackendLoginError::kLimit);
-    const auto tail = converted.empty() ? loginFinishedTail(protocol_) : LoginFinishedTail::kSessionId;
+    const auto tail = converted.empty() ? loginFinishedTail(protocol_) : LoginFinishedTail::kOptions;
     frame_.writeBytes(tail == LoginFinishedTail::kStrictErrorsFlag && !body.empty() ? body.first(body.size() - 1)
                                                                                     : body);
-    if (tail != LoginFinishedTail::kSessionId)
-        for (int i = 0; i < 16; ++i)
-            frame_.writeByte(0);
+    const int missing = tail == LoginFinishedTail::kOptions ? 0 : tail == LoginFinishedTail::kSessionId ? 1 : 17;
+    for (int i = 0; i < missing; ++i)
+        frame_.writeByte(0);
     packet.skip(packet.readableBytes());
     auto finished = protocol::login::LoginFinishedPacket::read(frame_);
     if (!finished || frame_.readableBytes() != 0 || finished->gameProfile.name != profile.name ||
@@ -72,6 +72,14 @@ BackendLogin::acceptLogin(wire::io::ByteBuffer& packet) {
         std::erase_if(finished->gameProfile.properties,
                       [tokenProperty](const auto& entry) { return entry.name == tokenProperty; });
     finished->gameProfile.id = profile.id;
+    if (defersOptions()) {
+        namespace option = protocol::login::connectionOption;
+        const bool compresses = (finished->options & option::kCompression) != 0;
+        if ((finished->options & ~option::kCompression) != 0 || (compresses && !offeredCompression_))
+            return std::unexpected(BackendLoginError::kMalformed);
+        if (compresses)
+            compression_ = offeredCompression_;
+    }
     if (!advance(Phase::kLogin, Phase::kLoginAccepted))
         return std::unexpected(BackendLoginError::kMalformed);
     if (envelopeSelected_) {
@@ -84,6 +92,8 @@ BackendLogin::acceptLogin(wire::io::ByteBuffer& packet) {
                                           bedrock ? bedrockProtocol_ : protocol_);
         if (!queue(open, kLoginPacketLimit))
             return std::unexpected(BackendLoginError::kLimit);
+        // The Open stands where the acknowledgement would, so it is the last frame before our side compresses.
+        outCompression_ = compression_;
         if (bedrock && !queue(envelope_->identify(*bedrockIdentity_), kMaxIdentityFrame))
             return std::unexpected(BackendLoginError::kLimit);
         envelopeActive_ = true;

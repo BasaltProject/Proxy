@@ -101,25 +101,35 @@ void BedrockSession::chunk(std::span<const std::uint8_t> body) {
     wire::io::ByteBuffer data;
     data.writeBytes(packet->chunkData);
     std::vector<std::array<std::int32_t, kBlocksPerSection>> blocks;
-    std::vector<bedrock::BiomeQuarts> biomes;
+    std::vector<bedrock::BiomeBlocks> biomes;
     std::int32_t sent = 0;
     for (std::int32_t section = 0; section < sections_ && data.readableBytes() != 0; ++section) {
         static_cast<void>(data.readShort());
         static_cast<void>(data.readShort());
         const std::vector<std::int32_t> states =
             play::palettedContainer::read(data, kBlocksPerSection, play::palettedContainer::kBlockMaxIndirectBits);
-        const std::vector<std::int32_t> quarts =
+        const std::vector<std::int32_t> ids =
             play::palettedContainer::read(data, kBiomesPerSection, play::palettedContainer::kBiomeMaxIndirectBits);
-        if (data.failed() || states.size() != kBlocksPerSection || quarts.size() != kBiomesPerSection)
+        if (data.failed() || states.size() != kBlocksPerSection || ids.size() != kBiomesPerSection)
             return;
         if (std::ranges::any_of(states, [](std::int32_t state) { return state != 0; }))
             sent = section + 1;
         std::copy(states.begin(), states.end(), blocks.emplace_back().begin());
-        bedrock::BiomeQuarts& mapped = biomes.emplace_back();
-        for (std::size_t quart = 0; quart < kBiomesPerSection; ++quart) {
-            const auto id = static_cast<std::size_t>(quarts[quart]);
-            const auto found = id < biomeKeys_.size() ? bedrock::bedrockBiomeId(biomeKeys_[id]) : std::nullopt;
-            mapped[quart] = found.value_or(bedrock::kFallbackBedrockBiome);
+        bedrock::BiomeBlocks& mapped = biomes.emplace_back();
+        std::int32_t previous = -1;
+        std::int32_t translated = bedrock::kFallbackBedrockBiome;
+        for (std::size_t block = 0; block < kBiomesPerSection; ++block) {
+            if (ids[block] == previous) {
+                mapped[block] = translated;
+                continue;
+            }
+            previous = ids[block];
+            const auto id = static_cast<std::size_t>(previous);
+            const auto found = id < biomeKeys_.size()
+                                   ? bedrock::bedrockBiomeId(biomeKeys_[id], connection_.protocolVersion())
+                                   : std::nullopt;
+            translated = found.value_or(bedrock::kFallbackBedrockBiome);
+            mapped[block] = translated;
         }
     }
     bedrock::ColumnShape shape;
@@ -135,8 +145,8 @@ void BedrockSession::chunk(std::span<const std::uint8_t> body) {
         [&blocks](std::int32_t section, std::span<std::int32_t> into) {
             std::ranges::copy(blocks[static_cast<std::size_t>(section)], into.begin());
         },
-        [&biomes](std::int32_t section, bedrock::BiomeQuarts& quarts) {
-            quarts = biomes[static_cast<std::size_t>(section)];
+        [&biomes](std::int32_t section, bedrock::BiomeBlocks& into) {
+            into = biomes[static_cast<std::size_t>(section)];
         },
         [&](wire::io::ByteBuffer& tags) {
             const auto stateAt = [&](std::int32_t x, std::int32_t y, std::int32_t z) {

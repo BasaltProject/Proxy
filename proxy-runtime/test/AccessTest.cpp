@@ -27,7 +27,7 @@ TEST_CASE("a trusted upstream's PROXY header is read and anyone else's is not be
         REQUIRE(client.writeSome(request));
         const auto response = receive(client, 20);
         CHECK(std::string_view{reinterpret_cast<const char*>(response.data()), response.size()}.find(
-                  "\"protocol\":777") != std::string_view::npos);
+                  "\"protocol\":778") != std::string_view::npos);
     }
     config.network.proxyProtocolTrusted = {"203.0.113.0/24"};
     Running server{config};

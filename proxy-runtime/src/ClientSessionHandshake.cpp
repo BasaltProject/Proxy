@@ -6,6 +6,7 @@
 
 #include <basalt/proxy/config/ProxyConfig.hpp>
 #include <basalt/proxy/runtime/BuildInfo.hpp>
+#include <basalt/wire/auth/KeyExchange.hpp>
 #include <basalt/wire/auth/SessionKeyPair.hpp>
 #include <basalt/wire/protocol/PacketFraming.hpp>
 #include <basalt/wire/protocol/VarInt.hpp>
@@ -39,6 +40,76 @@ bool ClientSession::refuse(std::string_view text) {
     wire::protocol::varInt::write(frame_, wire::protocol::login::LoginDisconnectPacket::kId);
     wire::protocol::login::LoginDisconnectPacket{wire::text::Component::text(std::string{text})}.write(frame_);
     return queuePacket(frame_.readable());
+}
+
+bool ClientSession::queueKeyRequest() {
+    namespace protocol = wire::protocol;
+    frame_.clear();
+    if (clientProtocol_ == 0) {
+        std::array<std::uint8_t, 8> salt{};
+        keyExchange_ = wire::auth::KeyExchange::generate();
+        if (!keyExchange_ || !wire::auth::randomBytes(salt))
+            return false;
+        std::uint64_t value = 0;
+        for (const auto byte : salt)
+            value = (value << 8) | byte;
+        keySalt_ = static_cast<std::int64_t>(value);
+        const auto key = keyExchange_->publicKeyDer();
+        protocol::varInt::write(frame_, protocol::login::ExchangeKeyPacket::kId);
+        protocol::login::ExchangeKeyPacket{keySalt_, "server", {key.begin(), key.end()}, true}.write(frame_);
+    } else {
+        if (publicKey_.empty() || !wire::auth::randomBytes(challenge_))
+            return false;
+        protocol::login::HelloPacket hello{.serverId = "",
+                                           .publicKey = {publicKey_.begin(), publicKey_.end()},
+                                           .challenge = {challenge_.begin(), challenge_.end()},
+                                           .shouldAuthenticate = true};
+        protocol::varInt::write(frame_, protocol::login::HelloPacket::kId);
+        writeEncryptionRequest(frame_, clientProtocol_, hello);
+    }
+    output_.discardReadBytes();
+    if (frame_.readableBytes() + 3 > kBufferCapacity - output_.writerIndex())
+        return false;
+    if (output_.readableBytes() == 0)
+        writeDeadline_ = Clock::now() + std::chrono::milliseconds{settings_.writeTimeoutMs};
+    return protocol::packetFraming::writeUncompressed(output_, frame_.readable()).has_value();
+}
+
+bool ClientSession::exchangeReply() {
+    const auto reply = wire::protocol::login::ExchangeReplyPacket::read(frame_);
+    if (!reply || frame_.readableBytes() != 0 || output_.readableBytes() != 0)
+        return false;
+    sessionKeys_ = keyExchange_->asServer(
+        reply->publicKey, {.protocol = buildInfo::kProtocolVersion, .salt = keySalt_, .clientName = name_});
+    keyExchange_.reset();
+    if (!sessionKeys_ || !wire::auth::sameSignature(sessionKeys_->signature, reply->signature))
+        return false;
+    profileLocal_ = localBuffers_.acquire(kAuthenticationBytes);
+    if (!profileLocal_)
+        return false;
+    wire::auth::OnlineLoginRequest request{name_,         checkAddress_ ? clientAddress() : std::string{}, {}, {}, {},
+                                           loginDeadline_};
+    authentication_ = authenticate_({std::move(request), sessionKeys_->sessionHash});
+    if (!authentication_)
+        return false;
+    state_ = State::Authenticating;
+    return true;
+}
+
+bool ClientSession::optionsApplied() {
+    if (frame_.readableBytes() != 0 || input_.readableBytes() != 0 || output_.readableBytes() != 0)
+        return false;
+    encryptor_ = wire::auth::Cfb8Cipher::create(sessionKeys_->serverToClient.key, sessionKeys_->serverToClient.iv);
+    decryptor_ = wire::auth::Cfb8Cipher::create(sessionKeys_->clientToServer.key, sessionKeys_->clientToServer.iv);
+    sessionKeys_.reset();
+    return encryptor_ && decryptor_ && admit();
+}
+
+bool ClientSession::admit() {
+    if (playerLogin_)
+        if (const auto turnedAway = playerLogin_(profile_->name, profile_->id.toString(), clientAddress()))
+            return refuseMiniMessage(*turnedAway);
+    return afterLogin();
 }
 
 bool ClientSession::preLoginPacket(std::int32_t id) {
@@ -160,31 +231,15 @@ bool ClientSession::preLoginPacket(std::int32_t id) {
         }
         if (!online_) {
             profile_ = wire::auth::SessionProfile{wire::common::Uuid::offlinePlayer(name_), name_, {}};
-            if (playerLogin_)
-                if (const auto turnedAway = playerLogin_(profile_->name, profile_->id.toString(), clientAddress()))
-                    return refuseMiniMessage(*turnedAway);
-            return afterLogin();
+            return admit();
         }
-        if (settings_.sessionBufferBytes < kBufferBytes + kAuthenticationBytes || publicKey_.empty() ||
-            !wire::auth::randomBytes(challenge_))
-            return false;
-        protocol::login::HelloPacket hello{.serverId = "",
-                                           .publicKey = {publicKey_.begin(), publicKey_.end()},
-                                           .challenge = {challenge_.begin(), challenge_.end()},
-                                           .shouldAuthenticate = true};
-        frame_.clear();
-        protocol::varInt::write(frame_, protocol::login::HelloPacket::kId);
-        writeEncryptionRequest(frame_, clientProtocol_ != 0 ? clientProtocol_ : buildInfo::kProtocolVersion, hello);
-        output_.discardReadBytes();
-        if (frame_.readableBytes() + 3 > kBufferCapacity - output_.writerIndex())
-            return false;
-        if (output_.readableBytes() == 0)
-            writeDeadline_ = Clock::now() + std::chrono::milliseconds{settings_.writeTimeoutMs};
-        if (!protocol::packetFraming::writeUncompressed(output_, frame_.readable()))
+        if (settings_.sessionBufferBytes < kBufferBytes + kAuthenticationBytes || !queueKeyRequest())
             return false;
         state_ = State::Key;
         return true;
     } else if (state_ == State::Key) {
+        if (keyExchange_)
+            return id == protocol::login::ExchangeReplyPacket::kId && exchangeReply();
         if (id != protocol::login::KeyPacket::kId)
             return false;
         auto key = readEncryptionResponse(
@@ -201,11 +256,13 @@ bool ClientSession::preLoginPacket(std::int32_t id) {
         profileLocal_ = localBuffers_.acquire(kAuthenticationBytes);
         if (!profileLocal_)
             return false;
-        authentication_ = authenticate_(std::move(request));
+        authentication_ = authenticate_({std::move(request), {}});
         if (!authentication_)
             return false;
         state_ = State::Authenticating;
         return true;
+    } else if (state_ == State::kApplyingOptions) {
+        return id == protocol::login::kOptionsAppliedId && optionsApplied();
     } else if (state_ == State::StatusRequest) {
         if (id != protocol::status::kStatusRequestId || frame_.readableBytes() != 0 || !status_)
             return false;

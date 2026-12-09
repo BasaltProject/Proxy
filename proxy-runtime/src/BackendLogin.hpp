@@ -3,6 +3,8 @@
 #include "BackendAttempts.hpp"
 #include "IdRenumbering.hpp"
 
+#include <basalt/wire/auth/Cfb8Cipher.hpp>
+#include <basalt/wire/auth/KeyExchange.hpp>
 #include <basalt/wire/io/ByteBuffer.hpp>
 #include <basalt/wire/io/EventLoop.hpp>
 #include <basalt/wire/io/TcpSocket.hpp>
@@ -146,6 +148,10 @@ public:
 private:
     [[nodiscard]] bool bufferedPacket() const;
     [[nodiscard]] bool inLogin() const;
+    /// 26.4 turns compression and encryption on with a reply, not when it is announced.
+    [[nodiscard]] bool defersOptions() const;
+    [[nodiscard]] std::expected<void, BackendLoginError> exchangeKey(wire::io::ByteBuffer& packet);
+    [[nodiscard]] std::expected<void, BackendLoginError> applyOptions(wire::io::ByteBuffer& packet);
     [[nodiscard]] std::expected<void, BackendLoginError>
     queueCookie(std::string_view key, std::optional<std::span<const std::uint8_t>> payload);
     [[nodiscard]] bool advance(Phase from, Phase to);
@@ -184,7 +190,12 @@ private:
     const IdRenumbering* ids_ = nullptr;
     std::int32_t protocol_ = 0;
     bool compressionNegotiated_ = false;
+    std::optional<std::int32_t> offeredCompression_;
     std::optional<std::int32_t> compression_;
+    std::optional<std::int32_t> outCompression_;
+    std::optional<wire::auth::ExchangeResult> sessionKeys_;
+    std::optional<wire::auth::Cfb8Cipher> encryptor_;
+    std::optional<wire::auth::Cfb8Cipher> decryptor_;
 };
 
 } // namespace basalt::proxy::runtime::detail

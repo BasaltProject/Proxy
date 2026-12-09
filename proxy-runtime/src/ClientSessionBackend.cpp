@@ -30,7 +30,7 @@ constexpr std::int32_t kConfigurationDisconnectId = 2;
 constexpr std::size_t kMaxBossBars = 256;
 constexpr std::size_t kMaxListedPlayers = 4096;
 constexpr std::size_t kListRemoveBatch = 256;
-constexpr std::int32_t kStartConfigurationId = 0x78;
+constexpr std::int32_t kStartConfigurationId = 0x79;
 } // namespace
 
 bool ClientSession::answerKnownPacks() {
@@ -245,16 +245,26 @@ bool ClientSession::backendFrame(std::span<const std::uint8_t> bytes) {
             backend()->expectReadUntil(Clock::now() + std::chrono::milliseconds{settings_.readTimeoutMs});
             return true;
         }
-        if (shaped && id == (state_ == State::kConfiguration ? 0x05 : 0x3e))
+        if (shaped && id == (state_ == State::kConfiguration ? 0x05 : 0x3f))
             return backendChallenge(true);
         const bool transfer =
             shaped && id == (state_ == State::kConfiguration ? 0x0c : wire::protocol::play::TransferPacket::kId);
         const bool terminal = transfer || (state_ == State::kConfiguration && id == kConfigurationDisconnectId) ||
                               (state_ == State::kPlay && id == wire::protocol::play::PlayDisconnectPacket::kId);
         if (transfer) {
-            if (bytes.size() > 512)
+            if (bytes.size() > kBufferCapacity / 2)
                 return false;
-            auto destination = wire::protocol::play::TransferPacket::read(frame_);
+            std::optional<wire::protocol::play::TransferPacket> destination;
+            if (rawNow()) {
+                // Before 26.4 a transfer carried no properties.
+                destination.emplace();
+                destination->host = wire::protocol::readString(frame_, 255);
+                destination->port = wire::protocol::varInt::read(frame_);
+                if (frame_.failed())
+                    destination.reset();
+            } else {
+                destination = wire::protocol::play::TransferPacket::read(frame_);
+            }
             if (!destination || frame_.readableBytes() != 0 || destination->host.empty() ||
                 destination->host.size() > 255 || destination->port < 1 || destination->port > 65535 ||
                 std::ranges::any_of(destination->host, [](unsigned char c) { return c <= 32 || c == 127; }))
@@ -305,7 +315,7 @@ bool ClientSession::backendFrame(std::span<const std::uint8_t> bytes) {
             backend()->expectReadUntil(Clock::now() + std::chrono::milliseconds{settings_.readTimeoutMs});
             return true;
         }
-        if (id == (state_ == State::kConfiguration ? 0x01 : 0x18)) {
+        if (id == (state_ == State::kConfiguration ? 0x01 : 0x19)) {
             const auto result = pluginMessage(true);
             if (result != PluginMessageResult::kRelay) {
                 if (result == PluginMessageResult::kInvalid)
@@ -314,14 +324,14 @@ bool ClientSession::backendFrame(std::span<const std::uint8_t> bytes) {
                 return true;
             }
         }
-        const auto packPushId = state_ == State::kConfiguration ? 0x09 : 0x52;
-        const auto packPopId = state_ == State::kConfiguration ? 0x08 : 0x51;
+        const auto packPushId = state_ == State::kConfiguration ? 0x09 : 0x53;
+        const auto packPopId = state_ == State::kConfiguration ? 0x08 : 0x52;
         if (shaped && (id == packPushId || id == packPopId))
             return backendResourcePack(id == packPushId);
-        if (shaped && clientProtocol_ == 0 && id == (state_ == State::kConfiguration ? 0x11 : 0x8c))
+        if (shaped && clientProtocol_ == 0 && id == (state_ == State::kConfiguration ? 0x11 : 0x8d))
             return backendServerLinks(state_ == State::kConfiguration);
-        const auto cookieRequestId = state_ == State::kConfiguration ? 0x00 : 0x15;
-        const auto cookieStoreId = state_ == State::kConfiguration ? 0x0b : 0x7a;
+        const auto cookieRequestId = state_ == State::kConfiguration ? 0x00 : 0x16;
+        const auto cookieStoreId = state_ == State::kConfiguration ? 0x0b : 0x7b;
         if (!shaped) {
         } else if (id == cookieRequestId) {
             auto request = wire::protocol::cookie::RequestPacket::read(frame_);
@@ -364,7 +374,8 @@ bool ClientSession::backendFrame(std::span<const std::uint8_t> bytes) {
             wire::protocol::login::LoginCompressionPacket{compressionThreshold_}.write(frame_);
             if (!queueLoginPacket(frame_.readable()))
                 return false;
-            compression_ = compressionThreshold_;
+            if (clientProtocol_ != 0)
+                compression_ = compressionThreshold_;
             frame_.clear();
         }
         wire::protocol::varInt::write(frame_, wire::protocol::login::LoginFinishedPacket::kId);
@@ -375,12 +386,15 @@ bool ClientSession::backendFrame(std::span<const std::uint8_t> bytes) {
             state_ = State::kLoginAck;
             return synthesizeClientPacket(wire::protocol::login::kLoginAcknowledgedId);
         }
+        finished->options =
+            compressionThreshold_ >= 0 ? wire::protocol::login::connectionOption::kCompression : std::uint8_t{0};
         finished->write(frame_);
         auto encoded = frame_.readable();
         std::vector<std::uint8_t> older;
-        if (rawNow() && loginFinishedTail(clientProtocol_) != LoginFinishedTail::kSessionId) {
-            older.assign(encoded.begin(), encoded.end() - 16);
-            if (loginFinishedTail(clientProtocol_) == LoginFinishedTail::kStrictErrorsFlag)
+        if (rawNow() && loginFinishedTail(clientProtocol_) != LoginFinishedTail::kOptions) {
+            const auto tail = loginFinishedTail(clientProtocol_);
+            older.assign(encoded.begin(), encoded.end() - (tail == LoginFinishedTail::kSessionId ? 1 : 17));
+            if (tail == LoginFinishedTail::kStrictErrorsFlag)
                 older.push_back(1);
             encoded = older;
         }

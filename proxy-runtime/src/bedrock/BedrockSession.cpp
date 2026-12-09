@@ -150,7 +150,8 @@ bool BedrockSession::delegates(const config::BackendConfig& target) const {
 void BedrockSession::tell(std::string_view miniMessage) {
     wire::io::ByteBuffer out;
     bedrock::writeText(out, bedrock::TextType::Raw, "",
-                       wire::text::toLegacyText(wire::text::miniMessage::parse(miniMessage)), "");
+                       wire::text::toLegacyText(wire::text::miniMessage::parse(miniMessage)),
+                       connection_.protocolVersion());
     sendBedrock(BedrockPacket::Text, out);
     connection_.flush();
 }

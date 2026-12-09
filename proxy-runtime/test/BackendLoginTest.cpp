@@ -29,7 +29,7 @@ TEST_CASE("unsupported login query receives a matching negative response with ba
     REQUIRE(port);
     auto config = settings();
     config.network.onlineMode = false;
-    config.backends = {{.name = "query", .host = "127.0.0.1", .port = *port}};
+    config.backends = {{.name = "query", .host = "127.0.0.1", .port = *port, .protocol = 777}};
     config.defaultRoute = {"query"};
     Running proxy{std::move(config)};
     auto client = proxy.connect();
@@ -104,10 +104,11 @@ TEST_CASE("native login ACK and configuration finish gate bidirectional relay") 
     REQUIRE(backend);
     REQUIRE(backend->setNonBlocking());
     REQUIRE(receive(*backend, 42).size() == 42);
-    std::vector<std::uint8_t> finished{41,   2,    0xf3, 0xd2, 0x8c, 0xb0, 0x72, 0x25, 0x3c, 0xb1, 0xba, 0xeb, 0x2d,
+    std::vector<std::uint8_t> finished{42,   2,    0xf3, 0xd2, 0x8c, 0xb0, 0x72, 0x25, 0x3c, 0xb1, 0xba, 0xeb, 0x2d,
                                        0xad, 0xd2, 0xbe, 0x89, 0xae, 6,    'T',  'e',  's',  't',  'e',  'r',  0};
     finished.insert(finished.end(), 15, 0);
     finished.push_back(1);
+    finished.push_back(0);
     bool loginEof = false;
     bool reconfigurationEof = false;
     bool wrongProfile = false;
@@ -130,8 +131,9 @@ TEST_CASE("native login ACK and configuration finish gate bidirectional relay") 
     SUBCASE("login acknowledgement cannot carry trailing fields") { malformedAck = true; }
     SUBCASE("configuration acknowledgement requires the backend finish packet") { prematureFinishAck = true; }
     SUBCASE("configuration disconnect drains before backend EOF") { configurationDisconnect = true; }
-    std::vector<std::uint8_t> packets{3, 3, 0x80, 2, 42, 0};
-    packets.insert(packets.end(), finished.begin() + 1, finished.end());
+    std::vector<std::uint8_t> packets{3, 3, 0x80, 2};
+    packets.insert(packets.end(), finished.begin(), finished.end());
+    packets.back() = 2;
     REQUIRE(backend->write(packets));
     if (wrongProfile) {
         CHECK(receive(client, 0, true).empty());
@@ -154,7 +156,7 @@ TEST_CASE("native login ACK and configuration finish gate bidirectional relay") 
     }
     const std::array<std::uint8_t, 2> ack{1, 3};
     REQUIRE(client.write(ack));
-    CHECK(receive(*backend, 3) == std::vector<std::uint8_t>{2, 0, 3});
+    CHECK(receive(*backend, 2) == std::vector<std::uint8_t>{1, 3});
     if (configurationDisconnect) {
         const std::vector<std::uint8_t> reason{8, 0, 2, 8, 0, 3, 'b', 'y', 'e'};
         REQUIRE(backend->write(reason));
@@ -201,11 +203,11 @@ TEST_CASE("native login ACK and configuration finish gate bidirectional relay") 
     CHECK(receive(client, 2) == std::vector<std::uint8_t>{1, 3});
     REQUIRE(client.write(ack));
     CHECK(receive(*backend, 3) == std::vector<std::uint8_t>{2, 0, 3});
-    const std::vector<std::uint8_t> playKeepAlive{10, 0, 0x2d, 0, 0, 0, 0, 0, 0, 0, 99};
+    const std::vector<std::uint8_t> playKeepAlive{10, 0, 0x2e, 0, 0, 0, 0, 0, 0, 0, 99};
     REQUIRE(backend->write(playKeepAlive));
     auto keepAliveResponse = receive(client, 10);
     REQUIRE(keepAliveResponse.size() == 10);
-    REQUIRE(keepAliveResponse[1] == 0x2d);
+    REQUIRE(keepAliveResponse[1] == 0x2e);
     keepAliveResponse[1] = 0x1c;
     REQUIRE(client.write(keepAliveResponse));
     CHECK(receive(*backend, 11) == std::vector<std::uint8_t>{10, 0, 0x1c, 0, 0, 0, 0, 0, 0, 0, 99});
@@ -266,16 +268,16 @@ TEST_CASE("native login ACK and configuration finish gate bidirectional relay") 
         return;
     }
     if (malformedStart) {
-        REQUIRE(backend->write(std::array<std::uint8_t, 4>{3, 0, 0x78, 0}));
+        REQUIRE(backend->write(std::array<std::uint8_t, 4>{3, 0, 0x79, 0}));
         CHECK(receive(client, 0, true).empty());
         proxy.stop();
         return;
     }
     for (int cycle = 0; cycle < 2; ++cycle) {
-        std::vector<std::uint8_t> reconfiguration{2, 0, 0x78};
+        std::vector<std::uint8_t> reconfiguration{2, 0, 0x79};
         reconfiguration.insert(reconfiguration.end(), configuration.begin(), configuration.end());
         REQUIRE(backend->write(reconfiguration));
-        CHECK(receive(client, 2) == std::vector<std::uint8_t>{1, 0x78});
+        CHECK(receive(client, 2) == std::vector<std::uint8_t>{1, 0x79});
         if (reconfigurationEof) {
             backend->close();
             CHECK(receive(client, 0, true).empty());
@@ -301,12 +303,12 @@ TEST_CASE("native login ACK and configuration finish gate bidirectional relay") 
         REQUIRE(backend->write(playKeepAlive));
         const auto published = receive(client, 10);
         REQUIRE(published.size() == 10);
-        CHECK(published[1] == 0x2d);
+        CHECK(published[1] == 0x2e);
     }
-    const std::vector<std::uint8_t> disconnect{8, 0, 0x20, 8, 0, 3, 'b', 'y', 'e'};
+    const std::vector<std::uint8_t> disconnect{8, 0, 0x21, 8, 0, 3, 'b', 'y', 'e'};
     REQUIRE(backend->write(disconnect));
     backend->close();
-    CHECK(receive(client, 0, true) == std::vector<std::uint8_t>{7, 0x20, 8, 0, 3, 'b', 'y', 'e'});
+    CHECK(receive(client, 0, true) == std::vector<std::uint8_t>{7, 0x21, 8, 0, 3, 'b', 'y', 'e'});
     proxy.stop();
     CHECK(proxy.runtime.sessionCount() == 0);
     CHECK(proxy.runtime.bufferedBytes() == 0);
@@ -357,10 +359,11 @@ TEST_CASE("Velocity modern forwarding signs verified identity and requires query
         malformed = true;
         requested = 0;
     }
-    std::vector<std::uint8_t> finished{41,   2,    0xf3, 0xd2, 0x8c, 0xb0, 0x72, 0x25, 0x3c, 0xb1, 0xba, 0xeb, 0x2d,
+    std::vector<std::uint8_t> finished{42,   2,    0xf3, 0xd2, 0x8c, 0xb0, 0x72, 0x25, 0x3c, 0xb1, 0xba, 0xeb, 0x2d,
                                        0xad, 0xd2, 0xbe, 0x89, 0xae, 6,    'T',  'e',  's',  't',  'e',  'r',  0};
     finished.insert(finished.end(), 15, 0);
     finished.push_back(1);
+    finished.push_back(0);
     if (!missing) {
         const std::string channel = "velocity:player_info";
         std::vector<std::uint8_t> request{24, 4, 42, 20};

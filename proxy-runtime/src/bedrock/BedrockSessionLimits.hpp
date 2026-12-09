@@ -51,7 +51,7 @@ inline constexpr std::uint32_t kArmourWindow = 120;
 }
 
 inline constexpr std::size_t kBlocksPerSection = 4096;
-inline constexpr std::size_t kBiomesPerSection = 64;
+inline constexpr std::size_t kBiomesPerSection = 4096;
 inline constexpr std::size_t kMaxCommands = 2000;
 inline constexpr std::uint64_t kSelfRuntimeId = 1;
 inline constexpr std::uint32_t kPacketIdMask = 0x3ff;

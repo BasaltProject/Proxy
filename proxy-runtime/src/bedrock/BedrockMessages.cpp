@@ -55,7 +55,7 @@ void BedrockSession::sound(std::span<const std::uint8_t> body) {
     const auto packet = play::SoundPacket::read(in);
     if (!packet)
         return;
-    const std::string_view named = bedrock::bedrockSoundName(packet->sound);
+    const std::string_view named = bedrock::bedrockSoundName(packet->sound, connection_.protocolVersion());
     if (named.empty())
         return;
     wire::io::ByteBuffer out;
@@ -230,7 +230,7 @@ void BedrockSession::chat(std::span<const std::uint8_t> body) {
         sendBedrock(BedrockPacket::SetTitle, out);
         return;
     }
-    bedrock::writeText(out, bedrock::TextType::Raw, "", shown, "");
+    bedrock::writeText(out, bedrock::TextType::Raw, "", shown, connection_.protocolVersion());
     sendBedrock(BedrockPacket::Text, out);
 }
 
@@ -246,7 +246,7 @@ void BedrockSession::playerChat(std::span<const std::uint8_t> body) {
     const std::string message =
         packet->unsignedContent ? wire::text::toLegacyText(resolved(*packet->unsignedContent)) : packet->content;
     wire::io::ByteBuffer out;
-    bedrock::writeText(out, bedrock::TextType::Chat, name, message, "");
+    bedrock::writeText(out, bedrock::TextType::Chat, name, message, connection_.protocolVersion());
     sendBedrock(BedrockPacket::Text, out);
 }
 

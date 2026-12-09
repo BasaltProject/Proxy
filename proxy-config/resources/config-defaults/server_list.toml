@@ -36,7 +36,7 @@
 [profiles.default]
 default = true
 motd = [
-    "              <bold><gradient:gray:white>BASALT PROXY</gradient></bold> <gray>[1.8-26.3]</gray>",
+    "              <bold><gradient:gray:white>BASALT PROXY</gradient></bold> <gray>[1.8-26.4]</gray>",
     "              <white>Welcome to your new proxy</white>",
 ]
 # Keep the count but leave the names out of the hover list, as vanilla's hide-online-players does. Lines
@@ -54,7 +54,7 @@ max-players = 1000
 # the profile above as flat white and loses the effect entirely. Same layout,
 # built out of the sixteen colours those clients do have.
 motd = [
-    "              <bold><gray>BASALT PROXY</gray></bold> <dark_gray>[1.8-26.3]</dark_gray>",
+    "              <bold><gray>BASALT PROXY</gray></bold> <dark_gray>[1.8-26.4]</dark_gray>",
     "              <white>Welcome to your new proxy</white>",
 ]
 
@@ -67,7 +67,7 @@ when = ["%basalt_player_protocol% < 735"]
 active = false
 priority = 100
 motd = [
-    "              <bold><gray>BASALT PROXY</gray></bold> <dark_gray>[1.8-26.3]</dark_gray>",
+    "              <bold><gray>BASALT PROXY</gray></bold> <dark_gray>[1.8-26.4]</dark_gray>",
     "           <red>The proxy is under maintenance</red>",
 ]
 # Replaces the player count with ??? rather than showing 0 of 80.
@@ -83,7 +83,7 @@ version-protocol = -1
 # used on its own for as long as the start lasts, and a login in that time is turned away with the message
 # `proxy-loading` in messages.toml.
 motd = [
-    "              <bold><gray>BASALT PROXY</gray></bold> <dark_gray>[1.8-26.3]</dark_gray>",
+    "              <bold><gray>BASALT PROXY</gray></bold> <dark_gray>[1.8-26.4]</dark_gray>",
     "         <red>The proxy is loading, please wait</red>",
 ]
 hide-player-count = true

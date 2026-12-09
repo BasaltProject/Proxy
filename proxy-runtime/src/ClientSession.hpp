@@ -17,6 +17,7 @@
 #include <basalt/proxy/config/ProxyConfig.hpp>
 #include <basalt/proxy/runtime/ProxyRuntime.hpp>
 #include <basalt/wire/auth/Cfb8Cipher.hpp>
+#include <basalt/wire/auth/KeyExchange.hpp>
 #include <basalt/wire/auth/LoginAuthentication.hpp>
 #include <basalt/wire/common/placeholder/Placeholders.hpp>
 #include <basalt/wire/config/PlayerUi.hpp>
@@ -59,6 +60,12 @@ class BackendDial;
 class BackendLogin;
 struct NativeForwarding;
 
+/// Either the RSA exchange of 26.3 and older, or the hash a 26.4 key exchange already made.
+struct AuthenticationRequest {
+    wire::auth::OnlineLoginRequest login;
+    std::string sessionHash;
+};
+
 class ClientSession {
 public:
     using Clock = std::chrono::steady_clock;
@@ -68,7 +75,7 @@ public:
     static constexpr std::size_t kResolutionBytes = 16 * 1024;
     using StatusSource = std::function<std::vector<std::uint8_t>(
         std::int32_t protocol, std::string_view host, std::string_view address, const DecisionResult* changes)>;
-    using AuthenticationStart = std::function<std::optional<std::stop_source>(wire::auth::OnlineLoginRequest)>;
+    using AuthenticationStart = std::function<std::optional<std::stop_source>(AuthenticationRequest)>;
     using ResolutionStart = std::function<std::optional<std::stop_source>(BackendAttempt, Clock::time_point)>;
     ClientSession(
         wire::io::TcpConnection connection, wire::io::ResourceBudget::Reservation slot,
@@ -225,6 +232,7 @@ private:
         LoginStart,
         Key,
         Authenticating,
+        kApplyingOptions,
         kBackendLogin,
         kCookieResponse,
         kLoginAck,
@@ -350,6 +358,16 @@ private:
     [[nodiscard]] bool decode();
     [[nodiscard]] bool packet();
     [[nodiscard]] bool preLoginPacket(std::int32_t id);
+    [[nodiscard]] bool admit();
+    [[nodiscard]] bool queueKeyRequest();
+    [[nodiscard]] bool exchangeReply();
+    [[nodiscard]] bool optionsApplied();
+
+    /// A client of this build compresses from its login acknowledgement on, an older one from the announcement.
+    void compressAfterAcknowledgement() {
+        if (clientProtocol_ == 0 && compressionThreshold_ >= 0)
+            compression_ = compressionThreshold_;
+    }
     enum class CookiePublication { kPublished, kUnavailable, kFatal };
     [[nodiscard]] CookiePublication publishCookieRequest(BackendLogin& source);
     [[nodiscard]] bool cookieResponse();
@@ -515,6 +533,9 @@ private:
     std::bitset<256> recoveryVisited_;
     Clock::time_point connectDeadline_;
     std::array<std::uint8_t, 4> challenge_{};
+    std::optional<wire::auth::KeyExchange> keyExchange_;
+    std::int64_t keySalt_ = 0;
+    std::optional<wire::auth::ExchangeResult> sessionKeys_;
     std::string name_;
     std::optional<std::stop_source> authentication_;
     std::optional<wire::io::ResourceBudget::Reservation> profileStorage_;

@@ -249,6 +249,7 @@ bool ClientSession::packet() {
         if (id != protocol::login::kLoginAcknowledgedId || frame_.readableBytes() != 0 ||
             (output_.readableBytes() != 0 && !synthesizing_) || !backend())
             return false;
+        compressAfterAcknowledgement();
         const bool bridged = bridges(backend()->protocol());
         if (!bridged && !toBackend(*backend(), raw))
             return false;
@@ -518,13 +519,15 @@ bool ClientSession::authenticated(
     if (state_ != State::Authenticating || Clock::now() >= loginDeadline_ || input_.readableBytes() != 0 ||
         output_.readableBytes() != 0)
         return false;
-    std::optional<wire::auth::LoginSecret> secret = result ? std::optional{result->secret} : result.error().secret;
-    if (!secret)
-        return false;
-    encryptor_ = wire::auth::Cfb8Cipher::create(*secret);
-    decryptor_ = wire::auth::Cfb8Cipher::create(*secret);
-    if (!encryptor_ || !decryptor_)
-        return false;
+    if (!sessionKeys_) {
+        std::optional<wire::auth::LoginSecret> secret = result ? std::optional{result->secret} : result.error().secret;
+        if (!secret)
+            return false;
+        encryptor_ = wire::auth::Cfb8Cipher::create(*secret);
+        decryptor_ = wire::auth::Cfb8Cipher::create(*secret);
+        if (!encryptor_ || !decryptor_)
+            return false;
+    }
     authentication_.reset();
     if (result) {
         profileStorage_ = std::move(storage);
@@ -540,10 +543,14 @@ bool ClientSession::authenticated(
             return false;
     }
     if (result) {
-        if (playerLogin_)
-            if (const auto turnedAway = playerLogin_(profile_->name, profile_->id.toString(), clientAddress()))
-                return refuseMiniMessage(*turnedAway);
-        return afterLogin();
+        if (!sessionKeys_)
+            return admit();
+        frame_.clear();
+        wire::protocol::varInt::write(frame_, wire::protocol::login::ApplyOptionsPacket::kId);
+        wire::protocol::login::ApplyOptionsPacket{wire::protocol::login::connectionOption::kEncryption}.write(frame_);
+        state_ = State::kApplyingOptions;
+        readDeadline_ = loginDeadline_;
+        return queueNative(frame_.readable());
     }
     if (access_.policy)
         access_.policy->antibot.loginFailed(origin(), Clock::now());

@@ -162,13 +162,14 @@ TEST_CASE("a basalt backend that offers the session envelope gets Open, data fra
     REQUIRE(std::holds_alternative<native::Verified>(verified));
     CHECK(std::get<native::Verified>(verified).identity.capabilities == native::kCapabilitySessionEnvelope);
 
-    std::vector<std::uint8_t> finished{41,   2,    0xf3, 0xd2, 0x8c, 0xb0, 0x72, 0x25, 0x3c, 0xb1, 0xba, 0xeb, 0x2d,
+    std::vector<std::uint8_t> finished{42,   2,    0xf3, 0xd2, 0x8c, 0xb0, 0x72, 0x25, 0x3c, 0xb1, 0xba, 0xeb, 0x2d,
                                        0xad, 0xd2, 0xbe, 0x89, 0xae, 6,    'T',  'e',  's',  't',  'e',  'r',  0};
     finished.insert(finished.end(), 15, 0);
     finished.push_back(1);
+    finished.push_back(0);
     REQUIRE(backend->write(finished));
     const auto expectedOpen =
-        envelope::encodeControl(envelope::Open{envelope::kVersion1, envelope::Edition::Java, 777});
+        envelope::encodeControl(envelope::Open{envelope::kVersion1, envelope::Edition::Java, 778});
     const auto opened = receive(*backend, 1 + expectedOpen.size());
     REQUIRE(opened.size() == 1 + expectedOpen.size());
     const auto decoded = envelope::decode(std::span{opened}.subspan(1));
@@ -225,7 +226,7 @@ TEST_CASE("online login forwards the Mojang profile and its properties into the 
     Running proxy{std::move(config), std::move(services)};
     auto client = proxy.connect();
     loginStart(client, proxy.runtime.port());
-    static_cast<void>(keyResponse(client));
+    encryptedLogin(client);
     io::EventLoop loop;
     REQUIRE(loop.watch(listener->nativeHandle(), {true, false}, 1));
     auto events = loop.wait(3000);
@@ -315,7 +316,7 @@ TEST_CASE("legacy forwarding handshakes carry the configured identity and token"
             bytes.push_back(static_cast<std::uint8_t>(byte | (value ? 128 : 0)));
         } while (value);
     };
-    std::vector<std::uint8_t> body{0, 0x89, 0x06};
+    std::vector<std::uint8_t> body{0, 0x8a, 0x06};
     appendInteger(body, host.size());
     body.insert(body.end(), host.begin(), host.end());
     body.insert(body.end(), {static_cast<std::uint8_t>(proxy.runtime.port() >> 8),
@@ -329,8 +330,8 @@ TEST_CASE("legacy forwarding handshakes carry the configured identity and token"
     std::vector<std::uint8_t> finished{2};
     finished.insert(finished.end(), expected.end() - 16, expected.end());
     finished.insert(finished.end(), {6, 'T', 'e', 's', 't', 'e', 'r', 0});
-    finished.insert(finished.end(), 16, 0);
-    std::vector<std::uint8_t> frontend{41};
+    finished.insert(finished.end(), 17, 0);
+    std::vector<std::uint8_t> frontend{42};
     frontend.insert(frontend.end(), finished.begin(), finished.end());
     if (!property.empty()) {
         finished[24] = 1;
@@ -427,10 +428,11 @@ TEST_CASE("a Bedrock player a basalt backend is asked to serve gets Open and its
     static_cast<void>(pump());
     static_cast<void>(drain(*backend));
 
-    std::vector<std::uint8_t> finished{41,   2,    0xf3, 0xd2, 0x8c, 0xb0, 0x72, 0x25, 0x3c, 0xb1, 0xba, 0xeb, 0x2d,
+    std::vector<std::uint8_t> finished{42,   2,    0xf3, 0xd2, 0x8c, 0xb0, 0x72, 0x25, 0x3c, 0xb1, 0xba, 0xeb, 0x2d,
                                        0xad, 0xd2, 0xbe, 0x89, 0xae, 6,    'T',  'e',  's',  't',  'e',  'r',  0};
     finished.insert(finished.end(), 15, 0);
     finished.push_back(1);
+    finished.push_back(0);
     REQUIRE(backend->write(finished));
     std::this_thread::sleep_for(std::chrono::milliseconds{30});
     const auto packet = pump();

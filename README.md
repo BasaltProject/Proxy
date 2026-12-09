@@ -14,8 +14,8 @@
 </p>
 
 <p align="center">
-  <img alt="Java Edition" src="https://img.shields.io/badge/Java_Edition-26.3-62B47A?logo=minecraft&logoColor=white">
-  <img alt="Bedrock Edition" src="https://img.shields.io/badge/Bedrock_Edition-26.60-62B47A?logo=minecraft&logoColor=white">
+  <img alt="Java Edition" src="https://img.shields.io/badge/Java_Edition-26.4-62B47A?logo=minecraft&logoColor=white">
+  <img alt="Bedrock Edition" src="https://img.shields.io/badge/Bedrock_Edition-26.70-62B47A?logo=minecraft&logoColor=white">
   <img alt="C++" src="https://img.shields.io/badge/language-C%2B%2B-00599C?logo=cplusplus&logoColor=white">
   <img alt="Platforms" src="https://img.shields.io/badge/platforms-macOS_%7C_Linux_%7C_Windows-00599C">
   <img alt="License" src="https://img.shields.io/badge/license-GPL--3.0-green">
@@ -29,8 +29,8 @@ vanilla, Paper, Spigot, Fabric or [Basalt Server](https://github.com/BasaltProje
 
 | Edition | Version | Connection |
 |---|---|---|
-| Java Edition | 26.3 (older clients from 1.21.5 are translated) | Native |
-| Bedrock Edition | 26.60 | Native, bridged to Java servers |
+| Java Edition | 26.4 (older clients from 1.21.5 are translated) | Native |
+| Bedrock Edition | 26.70 | Native, bridged to Java servers |
 
 - **Native and light.** One binary and a `config/` folder. No JVM to install.
 - **Built-in protection.** Antibot, secure forwarding to backends, rate limits and a remote administration API.
