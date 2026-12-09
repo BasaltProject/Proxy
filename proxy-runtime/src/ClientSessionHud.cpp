@@ -255,7 +255,7 @@ bool ClientSession::applyHud(const PlayerHud& action) {
     if (const auto* transfer = std::get_if<HudTransfer>(&action)) {
         if (transfer->host.empty() || transfer->host.size() > 255 || transfer->port < 1 || transfer->port > 65535)
             return false;
-        frame(out, play::TransferPacket::kId, play::TransferPacket{transfer->host, transfer->port});
+        frame(out, play::TransferPacket::kId, play::TransferPacket{transfer->host, transfer->port, {}});
         if (!rawNow())
             return send();
         // A raw client is older than 26.4, whose transfer has no property map after the port.

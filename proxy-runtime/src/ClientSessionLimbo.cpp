@@ -373,7 +373,7 @@ bool ClientSession::limboTransfer() {
     closing_ = true;
     frame_.clear();
     protocol::varInt::write(frame_, kConfigurationTransferId);
-    protocol::play::TransferPacket{host, port}.write(frame_);
+    protocol::play::TransferPacket{host, port, {}}.write(frame_);
     return queuePacket(frame_.readable());
 }
 
