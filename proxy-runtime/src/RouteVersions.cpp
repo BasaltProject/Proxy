@@ -103,6 +103,10 @@ LoginFinishedTail loginFinishedTail(std::int32_t protocol) noexcept {
                                                                            : LoginFinishedTail::kStrictErrorsFlag;
 }
 
+std::int32_t canonicalProtocol(std::int32_t protocol) noexcept {
+    return wire::multiversion::protocolVersions::isNativeShape(protocol) ? buildInfo::kProtocolVersion : protocol;
+}
+
 std::int32_t effectiveProtocol(std::int32_t configured, std::int32_t clientProtocol) noexcept {
     if (configured != 0)
         return configured;
@@ -111,6 +115,8 @@ std::int32_t effectiveProtocol(std::int32_t configured, std::int32_t clientProto
 
 std::expected<void, RouteRefusal> resolveRoute(std::int32_t clientProtocol, std::int32_t backendProtocol) noexcept {
     constexpr std::int32_t kNative = buildInfo::kProtocolVersion;
+    clientProtocol = canonicalProtocol(clientProtocol);
+    backendProtocol = canonicalProtocol(backendProtocol);
     if (backendProtocol != kNative) {
         if (backendProtocol == clientProtocol && backendVerified(backendProtocol))
             return {};

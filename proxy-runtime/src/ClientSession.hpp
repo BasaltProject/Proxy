@@ -15,6 +15,7 @@
 #include "antibot/LimboRun.hpp"
 
 #include <basalt/proxy/config/ProxyConfig.hpp>
+#include <basalt/proxy/runtime/BuildInfo.hpp>
 #include <basalt/proxy/runtime/ProxyRuntime.hpp>
 #include <basalt/wire/auth/Cfb8Cipher.hpp>
 #include <basalt/wire/auth/KeyExchange.hpp>
@@ -176,6 +177,10 @@ public:
 
     [[nodiscard]] std::int32_t clientProtocol() const noexcept { return clientProtocol_; }
 
+    [[nodiscard]] std::int32_t reportedProtocol() const noexcept {
+        return clientProtocol_ != 0 ? clientProtocol_ : nativeProtocol_;
+    }
+
     [[nodiscard]] bool candidatePrepared() const;
     [[nodiscard]] bool beginPreparedChange();
     [[nodiscard]] bool commitLegacyChange();
@@ -310,6 +315,8 @@ private:
     [[nodiscard]] std::optional<bool> screenExploits(std::int32_t id);
     config::TranslationMode translationMode_;
     static constexpr std::int32_t kFirstWithLoginQueries = 393;
+    [[nodiscard]] bool renamesGameRules(const BackendLogin& target, std::span<const std::uint8_t> frame) const;
+    bool forwardGameRules(BackendLogin& target, std::span<const std::uint8_t> frame);
     /// A Basalt Server that translates a client too old to carry the login query: it logs in on the native protocol
     /// and the envelope then carries the client's own.
     [[nodiscard]] bool carriesClient(const config::BackendConfig& backend, std::int32_t client) const;
@@ -323,6 +330,8 @@ private:
     bool awaitingJoin_ = false;
     [[nodiscard]] bool acceptsBackend(const config::BackendConfig& backend) const;
     std::int32_t clientProtocol_ = 0;
+    /// What a client of this build's shape said it speaks, which its backend and key exchange are told.
+    std::int32_t nativeProtocol_ = buildInfo::kProtocolVersion;
     [[nodiscard]] bool answerKnownPacks();
     [[nodiscard]] bool legacyClient() const;
     [[nodiscard]] bool answerSuggestions(const wire::protocol::play::CommandSuggestionRequestPacket& request);

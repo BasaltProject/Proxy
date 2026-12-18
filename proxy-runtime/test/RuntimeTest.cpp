@@ -44,7 +44,7 @@ TEST_CASE("public listener handles fragmented handshake and pipelined status/pon
     REQUIRE(offset + jsonLength <= response.size());
     const std::string json(response.begin() + static_cast<std::ptrdiff_t>(offset),
                            response.begin() + static_cast<std::ptrdiff_t>(offset + jsonLength));
-    CHECK(json.find("\"protocol\":778") != std::string::npos);
+    CHECK(json.find("\"protocol\":779") != std::string::npos);
     CHECK(json.find("\"online\":0") != std::string::npos);
     offset += jsonLength;
     CHECK(offset == frameStart + frameLength);

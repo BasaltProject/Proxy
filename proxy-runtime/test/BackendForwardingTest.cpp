@@ -316,7 +316,7 @@ TEST_CASE("legacy forwarding handshakes carry the configured identity and token"
             bytes.push_back(static_cast<std::uint8_t>(byte | (value ? 128 : 0)));
         } while (value);
     };
-    std::vector<std::uint8_t> body{0, 0x8a, 0x06};
+    std::vector<std::uint8_t> body{0, 0x8b, 0x06};
     appendInteger(body, host.size());
     body.insert(body.end(), host.begin(), host.end());
     body.insert(body.end(), {static_cast<std::uint8_t>(proxy.runtime.port() >> 8),

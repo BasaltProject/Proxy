@@ -20,6 +20,9 @@ enum class LoginFinishedTail { kOptions, kSessionId, kNone, kStrictErrorsFlag };
 [[nodiscard]] LoginFinishedTail loginFinishedTail(std::int32_t protocol) noexcept;
 
 /// The protocol a backend is spoken to in: its own, or the player's when it follows the client.
+/// This build's number for any version that puts the same bytes on the wire, and the number itself otherwise.
+[[nodiscard]] std::int32_t canonicalProtocol(std::int32_t protocol) noexcept;
+
 [[nodiscard]] std::int32_t effectiveProtocol(std::int32_t configured, std::int32_t clientProtocol) noexcept;
 
 /// Every pairing without a verified route is refused before any state is entered.

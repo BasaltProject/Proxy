@@ -79,8 +79,8 @@ bool ClientSession::exchangeReply() {
     const auto reply = wire::protocol::login::ExchangeReplyPacket::read(frame_);
     if (!reply || frame_.readableBytes() != 0 || output_.readableBytes() != 0)
         return false;
-    sessionKeys_ = keyExchange_->asServer(
-        reply->publicKey, {.protocol = buildInfo::kProtocolVersion, .salt = keySalt_, .clientName = name_});
+    sessionKeys_ =
+        keyExchange_->asServer(reply->publicKey, {.protocol = nativeProtocol_, .salt = keySalt_, .clientName = name_});
     keyExchange_.reset();
     if (!sessionKeys_ || !wire::auth::sameSignature(sessionKeys_->signature, reply->signature))
         return false;
@@ -135,14 +135,16 @@ bool ClientSession::preLoginPacket(std::int32_t id) {
                     (hello->intent == protocol::handshake::ClientIntent::Transfer &&
                      (acceptTransfers_ ||
                       (access_.policy && access_.policy->antibot.transferExpected(origin(), Clock::now()))))) &&
-                   (hello->protocolVersion == buildInfo::kProtocolVersion ||
+                   (canonicalProtocol(hello->protocolVersion) == buildInfo::kProtocolVersion ||
                     translatedClientVerified(hello->protocolVersion) || backendVerified(hello->protocolVersion))) {
+            if (canonicalProtocol(hello->protocolVersion) == buildInfo::kProtocolVersion)
+                nativeProtocol_ = hello->protocolVersion;
             const auto candidates = routes_->select(hello->hostName);
             if (!candidates.empty() && std::ranges::none_of(candidates, [&](std::size_t target) {
                     return routeAllowed(hello->protocolVersion, (*backends_)[target]);
                 }))
                 return refuseWith("no-compatible-server", "No server here can take your game version.");
-            if (hello->protocolVersion != buildInfo::kProtocolVersion) {
+            if (canonicalProtocol(hello->protocolVersion) != buildInfo::kProtocolVersion) {
                 clientProtocol_ = hello->protocolVersion;
                 auto chain = wire::multiversion::java::javaTranslators::chainFor(hello->protocolVersion);
                 if (!chain)

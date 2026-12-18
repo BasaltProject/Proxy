@@ -12,6 +12,7 @@
 #include <basalt/wire/auth/SessionKeyPair.hpp>
 #include <basalt/wire/common/json/Json.hpp>
 #include <basalt/wire/multiversion/ProtocolVersions.hpp>
+#include <basalt/wire/multiversion/java/GameRules.hpp>
 #include <basalt/wire/protocol/PacketFraming.hpp>
 #include <basalt/wire/protocol/ProtocolBuffer.hpp>
 #include <basalt/wire/protocol/VarInt.hpp>
@@ -155,6 +156,8 @@ bool ClientSession::downgradeFrame(BackendLogin& target, std::span<const std::ui
 }
 
 bool ClientSession::toBackend(BackendLogin& target, std::span<const std::uint8_t> frame) {
+    if (renamesGameRules(target, frame))
+        return forwardGameRules(target, frame);
     if (upgrades(target.protocol()) &&
         (target.phase() == BackendLogin::Phase::kConfiguration || target.phase() == BackendLogin::Phase::kPlay))
         return downgradeFrame(target, frame);
@@ -181,6 +184,27 @@ bool ClientSession::toBackend(BackendLogin& target, std::span<const std::uint8_t
     return static_cast<bool>(target.queue(frame));
 }
 
+bool ClientSession::renamesGameRules(const BackendLogin& target, std::span<const std::uint8_t> frame) const {
+    namespace versions = wire::multiversion::protocolVersions;
+    if (target.phase() != BackendLogin::Phase::kPlay || legacyRaw_ || (clientProtocol_ != 0 && !translation_))
+        return false;
+    const std::int32_t spoken = translation_ ? buildInfo::kProtocolVersion : nativeProtocol_;
+    return versions::isNativeShape(target.protocol()) && target.protocol() != spoken && !frame.empty() &&
+           frame.front() == wire::multiversion::java::gameRules::kSetGameRuleId;
+}
+
+bool ClientSession::forwardGameRules(BackendLogin& target, std::span<const std::uint8_t> frame) {
+    namespace gameRules = wire::multiversion::java::gameRules;
+    const auto body = frame.subspan(1);
+    const auto moved =
+        target.protocol() == buildInfo::kProtocolVersion ? gameRules::numbered(body) : gameRules::named(body);
+    if (!moved)
+        return false;
+    std::vector<std::uint8_t> whole{frame.front()};
+    whole.append_range(*moved);
+    return static_cast<bool>(target.queue(whole));
+}
+
 bool ClientSession::carriesClient(const config::BackendConfig& backend, std::int32_t client) const {
     return backend.protocol == config::BackendConfig::kClientProtocol &&
            backend.forwarding == wire::auth::forwarding::ForwardingMode::Basalt && nativeForwarding_ &&
@@ -197,7 +221,7 @@ std::int32_t ClientSession::speaksTo(const config::BackendConfig& backend, std::
         return client;
     if (backend.protocol == 0 && backend.automatic && needsQueries && client != 0 && client < kFirstWithLoginQueries)
         return buildInfo::kProtocolVersion;
-    return effectiveProtocol(backend.protocol, client);
+    return effectiveProtocol(backend.protocol, client != 0 ? client : nativeProtocol_);
 }
 
 std::int32_t ClientSession::logsInWith(const config::BackendConfig& backend, std::int32_t client) const {
@@ -210,14 +234,15 @@ bool ClientSession::translatesHere() const {
 
 bool ClientSession::routeAllowed(std::int32_t client, const config::BackendConfig& backend) const {
     const std::int32_t speaks = speaksTo(backend, client);
-    if (!translatesHere() && client != buildInfo::kProtocolVersion && speaks == buildInfo::kProtocolVersion)
+    if (!translatesHere() && canonicalProtocol(client) != buildInfo::kProtocolVersion &&
+        canonicalProtocol(speaks) == buildInfo::kProtocolVersion)
         return false;
     return resolveRoute(client, speaks).has_value();
 }
 
 bool ClientSession::acceptsBackend(const config::BackendConfig& backend) const {
     constexpr std::int32_t kNative = buildInfo::kProtocolVersion;
-    const std::int32_t protocol = speaksTo(backend, clientProtocol_);
+    const std::int32_t protocol = canonicalProtocol(speaksTo(backend, clientProtocol_));
     using Mode = wire::auth::forwarding::ForwardingMode;
     // The signed schemes ride on a login query, which a client before 1.13 cannot carry unless the envelope does.
     if ((backend.forwarding == Mode::Velocity || backend.forwarding == Mode::Basalt) && protocol != kNative &&
