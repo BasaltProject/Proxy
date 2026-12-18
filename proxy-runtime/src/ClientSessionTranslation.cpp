@@ -201,7 +201,7 @@ bool ClientSession::forwardGameRules(BackendLogin& target, std::span<const std::
     if (!moved)
         return false;
     std::vector<std::uint8_t> whole{frame.front()};
-    whole.append_range(*moved);
+    whole.insert(whole.end(), moved->begin(), moved->end());
     return static_cast<bool>(target.queue(whole));
 }
 
