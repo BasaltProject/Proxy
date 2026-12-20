@@ -68,6 +68,7 @@ struct PluginSettings {
     std::shared_ptr<wire::plugins::PacketRegistry> packets;
     /// How long a relayed packet waits for the plugin thread, and how long its listener may run.
     std::chrono::milliseconds packetTimeout{25};
+    std::int64_t luaInstructionsPerTurn = 250000;
     /// Packets larger than this go past listeners untouched.
     std::size_t packetMaxBytes = 256 * 1024;
 };

@@ -1,4 +1,5 @@
 #include "WasmPlugin.hpp"
+#include "lua/LuaHost.hpp"
 
 #include <basalt/wire/io/FileIO.hpp>
 #include <basalt/wire/plugins/PluginFolder.hpp>
@@ -29,7 +30,8 @@ bool WasmHost::load(const std::shared_ptr<wire::plugins::PluginPackage>& package
         if (host_.hooks_.log)
             host_.hooks_.log(id, line);
     };
-    if (!engine_) {
+    const bool script = manifest.main.ends_with(".lua");
+    if (!script && !engine_) {
         report("did not load: the WebAssembly engine is not running");
         return false;
     }
@@ -84,28 +86,39 @@ bool WasmHost::load(const std::shared_ptr<wire::plugins::PluginPackage>& package
     plugin->text = std::make_unique<wire::plugins::PluginText>(folderPath, "en_us");
     plugin->text->load();
 
-    auto module = wire::wasm::Module::compileCached(*engine_, *bytes, kCacheDirectory);
-    if (!module) {
-        report("did not load: " + module.error().message);
-        return false;
+    if (script) {
+        plugin->imports = WasmImports::table(*plugin);
+        auto guest = createLuaHost(*plugin, package, std::string{bytes->begin(), bytes->end()}, kLuaMemoryBytes,
+                                   host_.settings_.luaInstructionsPerTurn);
+        if (!guest) {
+            report("did not load: " + guest.error().message);
+            return false;
+        }
+        plugin->guest = std::move(*guest);
+    } else {
+        auto module = wire::wasm::Module::compileCached(*engine_, *bytes, kCacheDirectory);
+        if (!module) {
+            report("did not load: " + module.error().message);
+            return false;
+        }
+        plugin->module = std::move(*module);
+        plugin->imports = WasmImports::table(*plugin);
+        wire::wasm::InstanceOptions options;
+        options.imports = plugin->imports;
+        options.wasi.user = plugin.get();
+        options.wasi.log = logWasi;
+        auto instance = wire::wasm::Instance::create(*plugin->module, options);
+        if (!instance) {
+            report("did not load: " + instance.error().message);
+            return false;
+        }
+        plugin->guest = std::make_unique<wire::wasm::InstanceGuest>(std::move(*instance));
     }
-    plugin->module = std::move(*module);
-    plugin->imports = WasmImports::table(*plugin);
-    wire::wasm::InstanceOptions options;
-    options.imports = plugin->imports;
-    options.wasi.user = plugin.get();
-    options.wasi.log = logWasi;
-    auto instance = wire::wasm::Instance::create(*plugin->module, options);
-    if (!instance) {
-        report("did not load: " + instance.error().message);
-        return false;
-    }
-    plugin->instance = std::move(*instance);
     plugins_.push_back(std::move(plugin));
     WasmPlugin& added = *plugins_.back();
     const WasmTurn turn{*this};
-    watchdog_.arm(*added.instance, kWasmInitBudget);
-    const auto started = added.instance->init();
+    watchdog_.arm(*added.guest, kWasmInitBudget);
+    const auto started = added.guest->init();
     watchdog_.disarm();
     if (!started) {
         report("failed while loading: " + started.error().message);

@@ -3,6 +3,7 @@
 #include "WasmHost.hpp"
 
 #include <basalt/wire/plugins/PluginManifest.hpp>
+#include <basalt/wire/wasm/Guest.hpp>
 
 namespace basalt::proxy::plugins {
 
@@ -11,6 +12,7 @@ constexpr std::chrono::milliseconds kWasmInitBudget{2000};
 constexpr std::size_t kWasmMaxText = 4096;
 constexpr std::int32_t kWasmMaxKeys = 1000;
 constexpr int kWasmStrikeLimit = 5;
+constexpr std::size_t kLuaMemoryBytes = 32U * 1024U * 1024U;
 
 struct WasmHandler {
     std::int32_t priority = 2;
@@ -35,7 +37,7 @@ struct WasmPlugin {
     }
 
     std::optional<wire::wasm::Module> module;
-    std::optional<wire::wasm::Instance> instance;
+    std::unique_ptr<wire::wasm::Guest> guest;
     std::vector<wire::wasm::HostImport> imports;
     std::array<std::vector<WasmHandler>, kWasmEventCount> handlers;
     std::array<std::vector<WasmHandler>, kWasmEventCount> watchers;

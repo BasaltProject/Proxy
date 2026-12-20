@@ -8,6 +8,12 @@ basalt_wasm_host_registry(_wasm_imports
     DECLARE "void add@Area@Imports(std::vector<Entry>& out)"
     CALL "add@Area@Imports(out)")
 
+basalt_embed_text(proxy-plugins-lua-prelude
+    NAMESPACE basalt::proxy::plugins
+    HEADER LuaPrelude.hpp
+    SUFFIX Text
+    FILES ${CMAKE_CURRENT_SOURCE_DIR}/src/lua/prelude.lua)
+
 basalt_module(proxy-plugins
     SOURCES
         src/BungeeMessaging.cpp
@@ -22,8 +28,10 @@ basalt_module(proxy-plugins
         src/WasmImports.cpp
         ${_wasm_imports}
         src/WasmLoad.cpp
+        src/lua/LuaHost.cpp
         src/WasmNetwork.cpp
-    DEPENDS basalt::proxy-runtime-core basalt::wire-wasm basalt::wire-permissions basalt::wire-plugins basalt::wire-sqlite basalt::wire-storage
+    DEPENDS basalt::proxy-runtime-core basalt::wire-wasm basalt::wire-lua basalt::wire-permissions basalt::wire-plugins basalt::wire-sqlite basalt::wire-storage
+    PRIVATE_DEPENDS basalt::proxy-plugins-lua-prelude
 )
 
 if(TARGET basalt::wire-shim)

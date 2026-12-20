@@ -171,6 +171,9 @@ queue-size = 256
 packet-max-kib = 256
 packet-timeout-ms = 25
 
+# Instructions a Lua script may run in one callback before it is stopped. Does not apply to compiled plugins.
+lua-instructions-per-turn = 250000
+
 # What each plugin may reach beyond its own sandbox: "commands" runs as the console, "network" talks past the client,
 # "packets" sees and edits relayed packets. A plugin that needs one and is not listed here gets a denied result.
 # Entries go below the header.

@@ -107,8 +107,8 @@ bool WasmHost::dispatch(WasmPlugin& plugin, std::int32_t token, WasmCall* call, 
     }
     current_ = call;
     running_ = true;
-    watchdog_.arm(*plugin.instance, budget);
-    const auto result = plugin.instance->callback(token, ctx);
+    watchdog_.arm(*plugin.guest, budget);
+    const auto result = plugin.guest->callback(token, ctx);
     watchdog_.disarm();
     current_ = nullptr;
     running_ = false;

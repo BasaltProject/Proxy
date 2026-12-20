@@ -201,12 +201,16 @@ std::expected<ProxyConfig, std::string> fromToml(const detail::TomlTable& proxy,
         reader.fail("translation.mode", "must be auto, proxy, server or off");
 
     const auto* plugins = reader.child(proxy, "plugins");
-    reader.keys(plugins, {"enabled", "queue-size", "allow", "packet-max-kib", "packet-timeout-ms", "java-platform"},
+    reader.keys(plugins,
+                {"enabled", "queue-size", "allow", "packet-max-kib", "packet-timeout-ms", "lua-instructions-per-turn",
+                 "java-platform"},
                 "plugins.");
     reader.scalar(plugins, "enabled", result.plugins.enabled, "plugins.");
     reader.integer(plugins, "queue-size", result.plugins.queueSize, 1, 65536, "plugins.");
     reader.integer(plugins, "packet-max-kib", result.plugins.packetMaxKib, 1, 2048, "plugins.");
     reader.integer(plugins, "packet-timeout-ms", result.plugins.packetTimeoutMs, 1, 1000, "plugins.");
+    reader.integer(plugins, "lua-instructions-per-turn", result.plugins.luaInstructionsPerTurn, 1000, 1000000000,
+                   "plugins.");
     if (const auto* allow = plugins ? reader.child(*plugins, "allow") : nullptr) {
         for (const auto& id : allow->keys()) {
             auto names = reader.strings(allow->find(id), "plugins.allow." + id);
