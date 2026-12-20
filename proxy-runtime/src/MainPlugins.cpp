@@ -63,6 +63,7 @@ PluginSetup makePluginSetup(const std::expected<config::ProxyConfig, std::string
     settings.queueSize = configuration->plugins.queueSize;
     settings.allow = configuration->plugins.allow;
     settings.packets = packetRegistry;
+    settings.luaInstructionsPerTurn = configuration->plugins.luaInstructionsPerTurn;
     settings.packetTimeout = std::chrono::milliseconds{configuration->plugins.packetTimeoutMs};
     settings.packetMaxBytes = configuration->plugins.packetMaxKib * 1024;
 #if defined(BASALT_HAS_SHIM)

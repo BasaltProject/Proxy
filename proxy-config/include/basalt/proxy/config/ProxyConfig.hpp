@@ -146,6 +146,7 @@ struct PluginsConfig {
     std::size_t packetMaxKib = 256;
     /// How long a relayed packet waits for the plugin thread, and how long its listener may run.
     std::int64_t packetTimeoutMs = 25;
+    std::int64_t luaInstructionsPerTurn = 250000;
     /// Plugin id (or jar file name) to the facade that loads a jar carrying both Java descriptors; Velocity otherwise.
     std::map<std::string, JavaPlatform, std::less<>> javaPlatform;
 

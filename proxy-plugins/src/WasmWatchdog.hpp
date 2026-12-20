@@ -1,6 +1,6 @@
 #pragma once
 
-#include <basalt/wire/wasm/Instance.hpp>
+#include <basalt/wire/wasm/Guest.hpp>
 
 #include <chrono>
 #include <condition_variable>
@@ -10,7 +10,7 @@
 
 namespace basalt::proxy::plugins {
 
-/// Interrupts the instance whose callback outlives its budget; asleep unless a callback runs.
+/// Interrupts the guest whose callback outlives its budget; asleep unless a callback runs.
 class WasmWatchdog {
 public:
     WasmWatchdog() : thread_([this](std::stop_token stop) { loop(stop); }) {}
@@ -23,10 +23,10 @@ public:
     WasmWatchdog(const WasmWatchdog&) = delete;
     WasmWatchdog& operator=(const WasmWatchdog&) = delete;
 
-    void arm(wire::wasm::Instance& instance, std::chrono::milliseconds budget) {
+    void arm(wire::wasm::Guest& guest, std::chrono::milliseconds budget) {
         {
             const std::lock_guard lock{mutex_};
-            target_ = &instance;
+            target_ = &guest;
             deadline_ = std::chrono::steady_clock::now() + budget;
             ++generation_;
         }
@@ -58,7 +58,7 @@ private:
 
     std::mutex mutex_;
     std::condition_variable_any wake_;
-    wire::wasm::Instance* target_ = nullptr;
+    wire::wasm::Guest* target_ = nullptr;
     std::chrono::steady_clock::time_point deadline_;
     std::uint64_t generation_ = 0;
     std::jthread thread_;
