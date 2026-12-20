@@ -15,7 +15,7 @@ createLuaHost(WasmPlugin& plugin, std::shared_ptr<wire::plugins::PluginPackage> 
     options.name = plugin.id;
     options.imports = plugin.imports;
     options.abi = wire::lua::proxyAbi();
-    options.modules = {{"basalt", kPreludeText}};
+    options.modules = {{"basalt", kPreludeText}, {"basalt.admin", kAdminText}};
     options.main = std::move(source);
     options.limits = {.instructionsPerTurn = instructionsPerTurn, .memoryBytes = memoryBytes};
     options.sources = [package](std::string_view name) -> std::optional<std::vector<std::uint8_t>> {

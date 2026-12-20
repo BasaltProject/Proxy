@@ -12,7 +12,8 @@ basalt_embed_text(proxy-plugins-lua-prelude
     NAMESPACE basalt::proxy::plugins
     HEADER LuaPrelude.hpp
     SUFFIX Text
-    FILES ${CMAKE_CURRENT_SOURCE_DIR}/src/lua/prelude.lua)
+    FILES ${CMAKE_CURRENT_SOURCE_DIR}/src/lua/prelude.lua
+        ${CMAKE_CURRENT_SOURCE_DIR}/src/lua/admin.lua)
 
 basalt_module(proxy-plugins
     SOURCES
