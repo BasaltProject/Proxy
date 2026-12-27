@@ -6,6 +6,7 @@
 #include <basalt/wire/common/Uuid.hpp>
 #include <basalt/wire/common/placeholder/Placeholders.hpp>
 #include <basalt/wire/config/UiConfigs.hpp>
+#include <basalt/wire/holder/Host.hpp>
 #include <basalt/wire/io/DnsResolver.hpp>
 #include <basalt/wire/io/TcpSocket.hpp>
 #include <basalt/wire/plugins/PluginPackets.hpp>
@@ -269,6 +270,8 @@ struct VerifiedRecord {
 
 struct RuntimeServices {
     wire::auth::AuthenticationFetch authentication;
+    /// Set when a supervisor owns the port and hands the clients over.
+    std::shared_ptr<wire::holder::Host> holder = {};
     std::function<std::expected<std::vector<wire::io::TcpAddress>, wire::io::DnsError>(std::string_view, std::uint16_t,
                                                                                        const wire::io::DnsOptions&)>
         resolution = {};

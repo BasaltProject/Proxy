@@ -291,6 +291,7 @@ bool ClientSession::backendFrame(std::span<const std::uint8_t> bytes) {
                        (!wire::protocol::play::PlayDisconnectPacket::read(frame_) || frame_.readableBytes() != 0))
                 return false;
         } else if (shaped && state_ == State::kPlay && id == kStartConfigurationId) {
+            releaseHold();
             if (startingConfiguration_ || frame_.readableBytes() != 0)
                 return false;
             if (candidateBackend_ || connectionStage_ != ConnectionStage::kIdle)
@@ -368,6 +369,11 @@ bool ClientSession::backendFrame(std::span<const std::uint8_t> bytes) {
         countTranslator(*backend());
         if (limboHandover_)
             return completeLimboHandover();
+        if (resumed_) {
+            // The client logged in with the previous process: only the server still waits for its acknowledgement.
+            state_ = State::kLoginAck;
+            return synthesizeClientPacket(wire::protocol::login::kLoginAcknowledgedId);
+        }
         frame_.clear();
         if (compressionThreshold_ >= 0) {
             wire::protocol::varInt::write(frame_, wire::protocol::login::LoginCompressionPacket::kId);

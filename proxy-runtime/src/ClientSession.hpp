@@ -103,6 +103,12 @@ public:
         std::function<bool(DecisionRequest)> decide = {},
         std::function<void(std::string_view, std::int32_t)> latency = {});
 
+    /// A supervisor owns the client's socket, and ciphers for it.
+    void useHolder() { supervised_ = true; }
+
+    /// Takes on a client the previous process held, sending it back to the server it was on.
+    [[nodiscard]] bool resume(std::span<const std::uint8_t> blob);
+
     struct UiSource {
         std::function<std::shared_ptr<const wire::config::UiConfigs>()> configs;
         const wire::common::placeholder::PlaceholderRegistry* placeholders = nullptr;
@@ -368,6 +374,12 @@ private:
     [[nodiscard]] bool packet();
     [[nodiscard]] bool preLoginPacket(std::int32_t id);
     [[nodiscard]] bool admit();
+    void publishHold();
+    void releaseHold();
+    [[nodiscard]] bool useCiphers(std::span<const std::uint8_t> inboundKey, std::span<const std::uint8_t> inboundIv,
+                                  std::span<const std::uint8_t> outboundKey, std::span<const std::uint8_t> outboundIv);
+    bool supervised_ = false;
+    bool resumed_ = false;
     [[nodiscard]] bool queueKeyRequest();
     [[nodiscard]] bool exchangeReply();
     [[nodiscard]] bool optionsApplied();

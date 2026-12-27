@@ -344,6 +344,8 @@ bool ClientSession::packet() {
         const auto settingsId = state_ == State::kConfiguration ? 0x00 : 0x0e;
         if (shaped && id == settingsId && !rememberSettings(raw))
             return false;
+        if (shaped && id == settingsId && state_ == State::kPlay)
+            publishHold();
         const auto cookieResponseId = state_ == State::kConfiguration ? 0x01 : 0x15;
         if (shaped && id == cookieResponseId)
             return cookieResponse();
@@ -391,6 +393,8 @@ bool ClientSession::packet() {
             awaitingJoin_ = legacyRaw_;
             startSecureChat();
             registerBungeeChannels();
+            resumed_ = false;
+            publishHold();
         }
         backpressure();
         backend()->expectWriteUntil(Clock::now() + std::chrono::milliseconds{settings_.writeTimeoutMs});
@@ -523,9 +527,7 @@ bool ClientSession::authenticated(
         std::optional<wire::auth::LoginSecret> secret = result ? std::optional{result->secret} : result.error().secret;
         if (!secret)
             return false;
-        encryptor_ = wire::auth::Cfb8Cipher::create(*secret);
-        decryptor_ = wire::auth::Cfb8Cipher::create(*secret);
-        if (!encryptor_ || !decryptor_)
+        if (!useCiphers(*secret, *secret, *secret, *secret))
             return false;
     }
     authentication_.reset();

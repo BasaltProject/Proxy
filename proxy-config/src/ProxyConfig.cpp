@@ -19,7 +19,7 @@ std::expected<ProxyConfig, std::string> fromToml(const detail::TomlTable& proxy,
     detail::Reader reader{std::string{directory} + "/proxy.toml", {}};
     reader.keys(&proxy,
                 {"network", "general", "query", "runtime", "admission", "forwarding", "logging", "bedrock", "reload",
-                 "translation", "access", "plugins"},
+                 "translation", "access", "plugins", "lifecycle"},
                 "");
     const auto* network = reader.child(proxy, "network");
     reader.keys(network,
@@ -69,6 +69,11 @@ std::expected<ProxyConfig, std::string> fromToml(const detail::TomlTable& proxy,
             reader.fail("general.username-pattern", "is not a valid regular expression");
         }
     }
+
+    const auto* lifecycle = reader.child(proxy, "lifecycle");
+    reader.keys(lifecycle, {"restart-on-crash", "keep-players"}, "lifecycle.");
+    reader.scalar(lifecycle, "restart-on-crash", result.lifecycle.restartOnCrash, "lifecycle.");
+    reader.scalar(lifecycle, "keep-players", result.lifecycle.keepPlayers, "lifecycle.");
 
     const auto* query = reader.child(proxy, "query");
     reader.keys(query, {"enabled", "port"}, "query.");

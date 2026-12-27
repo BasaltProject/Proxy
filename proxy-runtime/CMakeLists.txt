@@ -60,6 +60,7 @@ basalt_module(proxy-runtime-core
         src/ClientSessionChat.cpp
         src/ClientSessionUi.cpp
         src/ClientSessionHandshake.cpp
+        src/ClientSessionHold.cpp
         src/IdRenumbering.cpp
         src/ForwardingKey.cpp
         src/ClientSessionBackend.cpp
@@ -87,7 +88,7 @@ basalt_module(proxy-runtime-core
         src/ProxyRuntimeQueries.cpp
         src/ProxyRuntimeServers.cpp
     DEPENDS basalt::proxy-config basalt::wire-common basalt::wire-io basalt::wire-protocol basalt::wire-text
-            basalt::wire-multiversion basalt::wire-auth basalt::wire-chat basalt::wire-bedrock basalt::wire-config basalt::wire-storage
+            basalt::wire-multiversion basalt::wire-auth basalt::wire-holder basalt::wire-chat basalt::wire-bedrock basalt::wire-config basalt::wire-storage
             basalt::wire-plugins basalt::wire-remote basalt::wire-permissions
 )
 

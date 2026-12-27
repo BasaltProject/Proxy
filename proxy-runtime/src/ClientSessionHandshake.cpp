@@ -10,6 +10,7 @@
 #include <basalt/wire/auth/SessionKeyPair.hpp>
 #include <basalt/wire/protocol/PacketFraming.hpp>
 #include <basalt/wire/protocol/VarInt.hpp>
+#include <basalt/wire/protocol/configuration/ConfigurationPackets.hpp>
 #include <basalt/wire/protocol/handshake/HandshakePacket.hpp>
 #include <basalt/wire/protocol/login/LoginPackets.hpp>
 #include <basalt/wire/protocol/status/StatusPackets.hpp>
@@ -24,6 +25,13 @@ namespace basalt::proxy::runtime::detail {
 bool ClientSession::refuseMiniMessage(std::string_view text) {
     closing_ = true;
     frame_.clear();
+    if (resumed_) {
+        wire::protocol::varInt::write(frame_, wire::protocol::configuration::ConfigurationDisconnectPacket::kId);
+        wire::protocol::configuration::ConfigurationDisconnectPacket{
+            wire::text::miniMessage::parse(text.substr(0, 2048))}
+            .write(frame_);
+        return queuePacket(frame_.readable());
+    }
     wire::protocol::varInt::write(frame_, wire::protocol::login::LoginDisconnectPacket::kId);
     wire::protocol::login::LoginDisconnectPacket{wire::text::miniMessage::parse(text.substr(0, 2048))}.write(frame_);
     return queuePacket(frame_.readable());
@@ -37,6 +45,12 @@ bool ClientSession::refuseWith(std::string_view key, std::string_view fallback) 
 bool ClientSession::refuse(std::string_view text) {
     closing_ = true;
     frame_.clear();
+    if (resumed_) {
+        wire::protocol::varInt::write(frame_, wire::protocol::configuration::ConfigurationDisconnectPacket::kId);
+        wire::protocol::configuration::ConfigurationDisconnectPacket{wire::text::Component::text(std::string{text})}
+            .write(frame_);
+        return queuePacket(frame_.readable());
+    }
     wire::protocol::varInt::write(frame_, wire::protocol::login::LoginDisconnectPacket::kId);
     wire::protocol::login::LoginDisconnectPacket{wire::text::Component::text(std::string{text})}.write(frame_);
     return queuePacket(frame_.readable());
@@ -99,10 +113,10 @@ bool ClientSession::exchangeReply() {
 bool ClientSession::optionsApplied() {
     if (frame_.readableBytes() != 0 || input_.readableBytes() != 0 || output_.readableBytes() != 0)
         return false;
-    encryptor_ = wire::auth::Cfb8Cipher::create(sessionKeys_->serverToClient.key, sessionKeys_->serverToClient.iv);
-    decryptor_ = wire::auth::Cfb8Cipher::create(sessionKeys_->clientToServer.key, sessionKeys_->clientToServer.iv);
+    const bool ciphered = useCiphers(sessionKeys_->clientToServer.key, sessionKeys_->clientToServer.iv,
+                                     sessionKeys_->serverToClient.key, sessionKeys_->serverToClient.iv);
     sessionKeys_.reset();
-    return encryptor_ && decryptor_ && admit();
+    return ciphered && admit();
 }
 
 bool ClientSession::admit() {

@@ -225,7 +225,16 @@ struct HostRoute {
     std::vector<std::string> backends;
 };
 
+/// Either option runs the proxy under a supervising process that owns the public port.
+struct LifecycleConfig {
+    bool restartOnCrash = true;
+    bool keepPlayers = true;
+
+    friend bool operator==(const LifecycleConfig&, const LifecycleConfig&) = default;
+};
+
 struct ProxyConfig {
+    LifecycleConfig lifecycle;
     NetworkConfig network;
     GeneralConfig general;
     QueryConfig query;
