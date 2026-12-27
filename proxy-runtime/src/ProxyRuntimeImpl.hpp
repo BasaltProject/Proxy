@@ -105,6 +105,8 @@ struct Incoming {
     wire::io::TcpConnection connection;
     Clock::time_point acceptedAt;
     detail::ClientAccess access;
+    /// What the previous process left about a client its holder carried over.
+    std::vector<std::uint8_t> resume;
 };
 
 struct AuthenticationReply {
@@ -211,6 +213,8 @@ struct ProxyRuntime::Impl {
                 session->useUi({runtime.services.uiConfigs, runtime.services.placeholders});
             if (!session->accounted())
                 return;
+            if (runtime.services.holder)
+                session->useHolder();
             if (runtime.services.packets)
                 session->attachPackets(runtime.services.packets, id, runtime.services.packetMaxBytes);
             auto timer = timers.schedule(session->deadline(), id);
@@ -223,6 +227,11 @@ struct ProxyRuntime::Impl {
                 return;
             }
             sessions.emplace(id, std::move(session));
+            if (!incoming->resume.empty()) {
+                auto& resumed = *sessions.find(id)->second;
+                if (!resumed.resume(incoming->resume) || !refresh(id, resumed))
+                    close(id);
+            }
         }
 
         void publishAuthentication(std::uint64_t id, std::shared_ptr<AuthenticationReply> reply) {
@@ -392,47 +401,55 @@ struct ProxyRuntime::Impl {
                                             {},
                                             settings->trustsUpstream(connection->remoteAddress()),
                                             runtime.services.isOperator};
-                if (!origin.awaitHeader) {
-                    if (runtime.admission.attempt(
-                            connection->remoteAddress(), now,
-                            runtime.access.antibot.knownOrigin(antibot::originOf(connection->remoteAddress()), now)) !=
-                        AdmissionResult::Accepted) {
-                        runtime.rejected.fetch_add(1, std::memory_order_relaxed);
-                        continue;
-                    }
-                    if (runtime.access.antibot.connection(antibot::originOf(connection->remoteAddress()), now).action ==
-                        antibot::Action::kDeny) {
-                        runtime.rejected.fetch_add(1, std::memory_order_relaxed);
-                        continue;
-                    }
-                    origin.slot = runtime.access.gate.open(connection->remoteAddress(),
-                                                           settings->network.maxConnectionsPerAddress);
-                    if (!origin.slot) {
-                        runtime.rejected.fetch_add(1, std::memory_order_relaxed);
-                        continue;
-                    }
-                }
-                auto slot = runtime.slots.acquire(1);
-                auto allocation = runtime.buffers.acquire(Session::kBufferBytes);
-                auto handoff = runtime.handoffs.acquire(1);
-                if (!slot || !allocation || !handoff || !connection->setNonBlocking()) {
-                    runtime.rejected.fetch_add(1, std::memory_order_relaxed);
-                    continue;
-                }
-                runtime.accepted.fetch_add(1, std::memory_order_relaxed);
-                auto incoming =
-                    std::make_shared<Incoming>(Incoming{std::move(*slot), std::move(*allocation), std::move(*handoff),
-                                                        std::move(*connection), now, std::move(origin)});
-                auto& target = *runtime.owners[runtime.nextOwner++ % runtime.owners.size()];
-                auto submitted = target.mailbox.push([&target, incoming] { target.add(incoming); });
-                if (submitted)
-                    (void)target.loop.wake();
+                admit(std::move(*connection), now, std::move(origin), {});
             }
+        }
+
+        /// Called by one thread only: the listener's owner, or the one reading the holder.
+        void admit(wire::io::TcpConnection connection, Clock::time_point now, detail::ClientAccess origin,
+                   std::vector<std::uint8_t> resume) {
+            const auto settings = origin.settings;
+            if (resume.empty() && !origin.awaitHeader) {
+                if (runtime.admission.attempt(
+                        connection.remoteAddress(), now,
+                        runtime.access.antibot.knownOrigin(antibot::originOf(connection.remoteAddress()), now)) !=
+                    AdmissionResult::Accepted) {
+                    runtime.rejected.fetch_add(1, std::memory_order_relaxed);
+                    return;
+                }
+                if (runtime.access.antibot.connection(antibot::originOf(connection.remoteAddress()), now).action ==
+                    antibot::Action::kDeny) {
+                    runtime.rejected.fetch_add(1, std::memory_order_relaxed);
+                    return;
+                }
+                origin.slot =
+                    runtime.access.gate.open(connection.remoteAddress(), settings->network.maxConnectionsPerAddress);
+                if (!origin.slot) {
+                    runtime.rejected.fetch_add(1, std::memory_order_relaxed);
+                    return;
+                }
+            }
+            auto slot = runtime.slots.acquire(1);
+            auto allocation = runtime.buffers.acquire(Session::kBufferBytes);
+            auto handoff = runtime.handoffs.acquire(1);
+            if (!slot || !allocation || !handoff || !connection.setNonBlocking()) {
+                runtime.rejected.fetch_add(1, std::memory_order_relaxed);
+                return;
+            }
+            runtime.accepted.fetch_add(1, std::memory_order_relaxed);
+            auto incoming =
+                std::make_shared<Incoming>(Incoming{std::move(*slot), std::move(*allocation), std::move(*handoff),
+                                                    std::move(connection), now, std::move(origin), std::move(resume)});
+            auto& target = *runtime.owners[runtime.nextOwner++ % runtime.owners.size()];
+            auto submitted = target.mailbox.push([&target, incoming] { target.add(incoming); });
+            if (submitted)
+                (void)target.loop.wake();
         }
 
         void run(bool listenerOwner) {
             try {
-                if (listenerOwner && !loop.watch(runtime.listener.nativeHandle(), {true, false}, 0))
+                if (listenerOwner && !runtime.services.holder &&
+                    !loop.watch(runtime.listener.nativeHandle(), {true, false}, 0))
                     throw std::runtime_error("listener registration failed");
                 while (!runtime.stopped.load()) {
                     while (auto task = mailbox.pop()) {
@@ -502,7 +519,7 @@ struct ProxyRuntime::Impl {
             mailbox.close();
             while (!sessions.empty())
                 close(sessions.begin()->first);
-            if (listenerOwner) {
+            if (listenerOwner && !runtime.services.holder) {
                 loop.unwatch(runtime.listener.nativeHandle());
                 runtime.listener.close();
             }

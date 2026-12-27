@@ -184,15 +184,19 @@ std::expected<ProxyRuntime, std::string> ProxyRuntime::create(config::ProxyConfi
         impl->threads.reserve(loops);
         for (std::size_t i = 0; i < loops; ++i)
             impl->owners.push_back(std::make_unique<Impl::Owner>(*impl));
-        auto bound = wire::io::TcpListener::bind(*address, 128, impl->config.network.dualStack);
-        if (!bound || !bound->setNonBlocking())
-            return std::unexpected("could not bind the public listener on " + impl->config.network.bind + ":" +
-                                   std::to_string(impl->config.network.port) + ", is the port already in use?");
-        auto port = bound->localPort();
-        if (!port)
-            return std::unexpected("could not query the listener port");
-        impl->port = *port;
-        impl->listener = std::move(*bound);
+        if (impl->services.holder) {
+            impl->port = impl->config.network.port;
+        } else {
+            auto bound = wire::io::TcpListener::bind(*address, 128, impl->config.network.dualStack);
+            if (!bound || !bound->setNonBlocking())
+                return std::unexpected("could not bind the public listener on " + impl->config.network.bind + ":" +
+                                       std::to_string(impl->config.network.port) + ", is the port already in use?");
+            auto port = bound->localPort();
+            if (!port)
+                return std::unexpected("could not query the listener port");
+            impl->port = *port;
+            impl->listener = std::move(*bound);
+        }
         return ProxyRuntime{std::move(impl)};
     } catch (const std::exception& error) {
         return std::unexpected(std::string{"runtime initialization failed: "} + error.what());
@@ -203,6 +207,7 @@ std::expected<void, std::string> ProxyRuntime::run(std::stop_token stop) {
     if (impl_->started.exchange(true))
         return std::unexpected("runtime already started");
     std::stop_callback canceled{stop, [this] { impl_->stop(); }};
+    std::jthread holding;
     try {
         if (impl_->config.health.enabled)
             impl_->health = std::jthread([this](std::stop_token token) {
@@ -224,11 +229,32 @@ std::expected<void, std::string> ProxyRuntime::run(std::stop_token stop) {
             });
         for (std::size_t i = 0; i < impl_->owners.size(); ++i)
             impl_->threads.emplace_back([this, i] { impl_->owners[i]->run(i == 0); });
+        if (impl_->services.holder) {
+            holding = std::jthread([impl = impl_.get()] {
+                auto& holder = *impl->services.holder;
+                holder.ready();
+                while (auto accepted = holder.accept()) {
+                    const auto settings = impl->access.settings();
+                    detail::ClientAccess origin{&impl->access,
+                                                settings,
+                                                {},
+                                                settings->trustsUpstream(accepted->connection.remoteAddress()),
+                                                impl->services.isOperator};
+                    impl->owners.front()->admit(std::move(accepted->connection), detail::ClientSession::Clock::now(),
+                                                std::move(origin), std::move(accepted->resume));
+                }
+                // Without a holder nobody can come in; stopping is all that is left.
+                impl->stop();
+            });
+        }
     } catch (...) {
         impl_->failed.store(true);
         impl_->stop();
     }
     impl_->threads.clear();
+    if (impl_->services.holder)
+        impl_->services.holder->close();
+    holding = {};
     impl_->health = {};
     if (impl_->workers)
         impl_->workers->join();

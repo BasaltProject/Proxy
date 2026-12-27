@@ -105,6 +105,7 @@ bool ClientSession::beginPreparedChange() {
     if (legacyClient() && !clearClientState())
         return false;
     constexpr std::array<std::uint8_t, 1> start{0x79};
+    releaseHold();
     if (!queuePacket(start))
         return false;
     startingConfiguration_ = true;

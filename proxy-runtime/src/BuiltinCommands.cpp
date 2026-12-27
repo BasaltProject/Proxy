@@ -213,6 +213,12 @@ void registerBuiltinCommands(const CommandEnvironment& environment) {
         env.stop();
     }));
 
+    add(env, "restart", "Restarts the proxy.",
+        Node::literal("restart").executes([env, say](const CommandContext& context) {
+            say(context, "restarting");
+            env.restart();
+        }));
+
     add(env, "reload", "Reloads the configuration and the plugins.",
         Node::literal("reload").executes([env](const CommandContext& context) {
             const auto result =

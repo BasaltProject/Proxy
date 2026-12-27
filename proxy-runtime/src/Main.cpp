@@ -19,6 +19,8 @@
 #include <basalt/proxy/config/RemoteConfig.hpp>
 #include <basalt/proxy/plugins/PluginHost.hpp>
 #include <basalt/proxy/remote/RemoteApi.hpp>
+#include <basalt/wire/holder/Host.hpp>
+#include <basalt/wire/holder/Supervisor.hpp>
 
 #include <cstdlib>
 #if defined(BASALT_HAS_SHIM)
@@ -47,6 +49,12 @@
 #include <atomic>
 #include <chrono>
 #include <csignal>
+#include <cstdio>
+#if defined(_WIN32)
+#include <process.h>
+#else
+#include <unistd.h>
+#endif
 #include <cstdio>
 #include <expected>
 #include <filesystem>
@@ -94,7 +102,19 @@ constexpr std::string_view kBanner = R"(
                                                     |___/
 )";
 
-int run(const cliCommand::Run& command) {
+int runAgain(char** argv) {
+    std::fflush(nullptr);
+#if defined(_WIN32)
+    const auto status = _spawnvp(_P_WAIT, argv[0], argv);
+    return status < 0 ? 1 : static_cast<int>(status);
+#else
+    execvp(argv[0], argv);
+    wire::common::Logger{"Proxy"}.error([] { return std::string{"Could not start the proxy again."}; });
+    return 1;
+#endif
+}
+
+int run(const cliCommand::Run& command, const std::vector<std::string>& arguments, std::atomic<bool>& restart) {
     // Escape codes are a terminal affordance; piped or redirected output gets none.
     wire::common::logOutput::setUseColor(wire::io::isConsoleInteractive());
     std::puts(std::string{kBanner}.c_str());
@@ -123,6 +143,17 @@ int run(const cliCommand::Run& command) {
         break;
     case proxy::config::ColorMode::Auto:
         break;
+    }
+    const auto holder = wire::holder::Host::fromEnvironment();
+    const auto& lifecycle = configuration->lifecycle;
+    if (!holder && (lifecycle.restartOnCrash || lifecycle.keepPlayers)) {
+        if (wire::holder::supervisionSupported())
+            return wire::holder::supervise({.bind = configuration->network.bind,
+                                            .port = configuration->network.port,
+                                            .dualStack = configuration->network.dualStack,
+                                            .keepPlayers = lifecycle.keepPlayers,
+                                            .restartOnCrash = lifecycle.restartOnCrash,
+                                            .command = arguments});
     }
     if (configuration->logging.file)
         static_cast<void>(
@@ -370,6 +401,7 @@ int run(const cliCommand::Run& command) {
         auto* host = pluginHost.load(std::memory_order_acquire);
         return host != nullptr && host->decide(std::move(request));
     };
+    services.holder = holder;
     auto runtime = ProxyRuntime::create(*configuration, std::move(services));
     if (!runtime) {
         logger.error([&runtime] { return runtime.error(); });
@@ -535,6 +567,14 @@ int run(const cliCommand::Run& command) {
         return runtime->antibotCommand(words);
     };
     environment.stop = [&stopping] { stopping.request_stop(); };
+    environment.restart = [&stopping, &restart, holder] {
+        // A holder starts the next process itself; without one this process runs itself again once it has wound down.
+        if (holder)
+            holder->restarting();
+        else
+            restart = true;
+        stopping.request_stop();
+    };
     environment.plugins = [&pluginHost] {
         auto* host = pluginHost.load(std::memory_order_acquire);
         return host != nullptr ? host->names() : std::vector<std::string>{};
@@ -795,5 +835,7 @@ int main(int argc, char** argv) {
         std::puts(invalid->message.c_str());
         return kUsageExitCode;
     }
-    return run(std::get<cliCommand::Run>(command));
+    std::atomic<bool> restart{false};
+    const int status = run(std::get<cliCommand::Run>(command), {argv, argv + argc}, restart);
+    return status == 0 && restart.load() ? runAgain(argv) : status;
 }

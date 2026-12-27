@@ -1,4 +1,15 @@
 # Public listener and authentication. The servers behind it are configured in servers.toml.
+[lifecycle]
+# Both run the proxy under a small supervising process that owns the public port (Linux, macOS and FreeBSD), so they
+# take effect the next time the proxy is started by hand.
+
+# Starts the proxy again when it dies, instead of leaving it down. More than 5 deaths in a minute give up.
+restart-on-crash = true
+
+# Keeps players connected through /restart and through a crash: they see the reconfiguring screen and come back to the
+# server they were on. Only clients on 1.20.2 or newer that need no translation are kept.
+keep-players = true
+
 [network]
 # Literal IPv4 or IPv6 bind address. IPv6 dual-stack must be requested explicitly.
 bind = "0.0.0.0"

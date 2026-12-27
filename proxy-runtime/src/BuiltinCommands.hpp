@@ -48,6 +48,7 @@ struct CommandEnvironment {
     std::function<std::string()> status;
     std::function<std::string(std::span<const std::string_view> words)> antibot;
     std::function<void()> stop;
+    std::function<void()> restart;
     std::function<std::vector<std::string>()> plugins;
     std::function<bool()> enforceWhitelist;
 };
