@@ -4,6 +4,7 @@
 #include <basalt/proxy/config/ConfigDefaults.hpp>
 #include <basalt/proxy/config/PatternSafety.hpp>
 #include <basalt/proxy/config/ProxyConfig.hpp>
+#include <basalt/wire/io/FileIO.hpp>
 #include <basalt/wire/io/TcpSocket.hpp>
 
 #include <algorithm>
@@ -302,6 +303,29 @@ std::expected<ProxyConfig, std::string> load(std::string_view directory) {
     if (!antibot)
         return std::unexpected(antibot.error());
     return fromToml(*proxy, *servers, directory, &*limits, &*antibot);
+}
+
+std::expected<ProxyConfig, std::string> peek(std::string_view directory) {
+    const auto read = [directory](std::string_view name,
+                                  std::string_view defaults) -> std::expected<detail::TomlTable, std::string> {
+        const std::string path = std::string{directory} + "/" + std::string{name};
+        std::optional<std::string> text{std::string{defaults}};
+        if (wire::io::fileIO::exists(path))
+            text = wire::io::fileIO::readText(path);
+        if (!text)
+            return std::unexpected("Failed to read " + path);
+        auto parsed = wire::common::toml::parse(*text);
+        if (!parsed)
+            return std::unexpected(path + " is not valid TOML");
+        return std::move(*parsed);
+    };
+    const auto proxy = read("proxy.toml", kProxyDefaultToml);
+    if (!proxy)
+        return std::unexpected(proxy.error());
+    const auto servers = read("servers.toml", kServersDefaultToml);
+    if (!servers)
+        return std::unexpected(servers.error());
+    return fromToml(*proxy, *servers, directory);
 }
 
 } // namespace basalt::proxy::config

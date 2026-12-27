@@ -3,6 +3,7 @@
 #include <basalt/proxy/config/ProxyConfig.hpp>
 #include <basalt/proxy/config/RemoteConfig.hpp>
 #include <basalt/wire/common/toml/Toml.hpp>
+#include <basalt/wire/io/FileIO.hpp>
 
 #include <doctest.h>
 
@@ -41,6 +42,14 @@ TEST_CASE("commented defaults produce online authentication, bounded owners "
     const auto disabledUpdateCheck = decode("[runtime]\nupdate-checker = false");
     REQUIRE(disabledUpdateCheck);
     CHECK_FALSE(disabledUpdateCheck->runtime.updateChecker);
+}
+
+TEST_CASE("peeking reads the settings a start would use and writes nothing") {
+    const std::string directory = "test-data/config-peek";
+    const auto config = peek(directory);
+    REQUIRE(config);
+    CHECK(config->network.port == 25565);
+    CHECK_FALSE(basalt::wire::io::fileIO::exists(directory));
 }
 
 TEST_CASE("invalid network and resource policy fails before opening sockets") {

@@ -114,9 +114,36 @@ int runAgain(char** argv) {
 #endif
 }
 
+void applyLogging(const proxy::config::ProxyConfig& configuration) {
+    wire::common::Logger::setDefaultMinLevel(configuration.logging.level);
+    switch (configuration.logging.color) {
+    case proxy::config::ColorMode::Always:
+        wire::common::logOutput::setUseColor(true);
+        break;
+    case proxy::config::ColorMode::Never:
+        wire::common::logOutput::setUseColor(false);
+        break;
+    case proxy::config::ColorMode::Auto:
+        break;
+    }
+}
+
 int run(const cliCommand::Run& command, const std::vector<std::string>& arguments, std::atomic<bool>& restart) {
     // Escape codes are a terminal affordance; piped or redirected output gets none.
     wire::common::logOutput::setUseColor(wire::io::isConsoleInteractive());
+    const auto holder = wire::holder::Host::fromEnvironment();
+    if (!holder && wire::holder::supervisionSupported()) {
+        const auto boot = proxy::config::peek(command.configDirectory);
+        if (boot && (boot->lifecycle.restartOnCrash || boot->lifecycle.keepPlayers)) {
+            applyLogging(*boot);
+            return wire::holder::supervise({.bind = boot->network.bind,
+                                            .port = boot->network.port,
+                                            .dualStack = boot->network.dualStack,
+                                            .keepPlayers = boot->lifecycle.keepPlayers,
+                                            .restartOnCrash = boot->lifecycle.restartOnCrash,
+                                            .command = arguments});
+        }
+    }
     std::puts(std::string{kBanner}.c_str());
     std::puts(cli::versionLine().c_str());
 
@@ -132,29 +159,8 @@ int run(const cliCommand::Run& command, const std::vector<std::string>& argument
         logger.error([&remoteConfiguration] { return remoteConfiguration.error(); });
         return 1;
     }
-    wire::common::Logger::setDefaultMinLevel(configuration->logging.level);
+    applyLogging(*configuration);
     logger.setMinLevel(configuration->logging.level);
-    switch (configuration->logging.color) {
-    case proxy::config::ColorMode::Always:
-        wire::common::logOutput::setUseColor(true);
-        break;
-    case proxy::config::ColorMode::Never:
-        wire::common::logOutput::setUseColor(false);
-        break;
-    case proxy::config::ColorMode::Auto:
-        break;
-    }
-    const auto holder = wire::holder::Host::fromEnvironment();
-    const auto& lifecycle = configuration->lifecycle;
-    if (!holder && (lifecycle.restartOnCrash || lifecycle.keepPlayers)) {
-        if (wire::holder::supervisionSupported())
-            return wire::holder::supervise({.bind = configuration->network.bind,
-                                            .port = configuration->network.port,
-                                            .dualStack = configuration->network.dualStack,
-                                            .keepPlayers = lifecycle.keepPlayers,
-                                            .restartOnCrash = lifecycle.restartOnCrash,
-                                            .command = arguments});
-    }
     if (configuration->logging.file)
         static_cast<void>(
             wire::io::logFile::install("./.basalt/logs", configuration->logging.keepDays, cli::versionLine()));

@@ -263,6 +263,7 @@ struct ProxyConfig {
                                                                const wire::common::toml::TomlTable* limits = nullptr,
                                                                const wire::common::toml::TomlTable* antibot = nullptr);
 [[nodiscard]] std::expected<ProxyConfig, std::string> load(std::string_view directory);
+[[nodiscard]] std::expected<ProxyConfig, std::string> peek(std::string_view directory);
 
 [[nodiscard]] wire::config::ConfigDirectory configDirectory(std::string_view directory);
 
