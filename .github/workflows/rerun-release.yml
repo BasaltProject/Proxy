@@ -1,0 +1,61 @@
+name: Rerun release
+
+on:
+  schedule:
+    - cron: '7,22,37,52 * * * *'
+  workflow_dispatch:
+
+permissions:
+  actions: write
+  checks: read
+  contents: read
+
+concurrency:
+  group: rerun-release
+  cancel-in-progress: false
+
+jobs:
+  rerun:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Rerun a release whose jobs never got a runner
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          runs="$(gh run list --workflow release.yml --branch main --limit 30 \
+              --json databaseId,status,conclusion,headSha,attempt,createdAt)"
+          if [ "$(jq '[.[] | select(.status != "completed")] | length' <<<"$runs")" != 0 ]; then
+              echo "a release is already queued or running"; exit 0
+          fi
+          run="$(jq -c '[.[] | select(.conclusion != "success")][0] // empty' <<<"$runs")"
+          if [ -z "$run" ]; then
+              echo "no unfinished release"; exit 0
+          fi
+          id="$(jq -r .databaseId <<<"$run")"
+          attempt="$(jq -r .attempt <<<"$run")"
+          if [ "$(jq -r .headSha <<<"$run")" != "$(gh api "repos/$GH_REPO/commits/main" --jq .sha)" ]; then
+              echo "run $id is older than main"; exit 0
+          fi
+          released="$(gh release list --exclude-pre-releases --limit 1 --json publishedAt --jq '.[0].publishedAt // empty')"
+          if [[ "$released" > "$(jq -r .createdAt <<<"$run")" ]]; then
+              echo "released after run $id"; exit 0
+          fi
+          if [ "$attempt" -gt 50 ]; then
+              echo "run $id reached the rerun limit"; exit 0
+          fi
+          jobs="$(gh api --paginate "repos/$GH_REPO/actions/runs/$id/attempts/$attempt/jobs?per_page=100" \
+              --jq '.jobs[] | select(.conclusion != "success" and .conclusion != "skipped") | .id')"
+          if [ -z "$jobs" ]; then
+              echo "run $id has no unfinished jobs"; exit 0
+          fi
+          for job in $jobs; do
+              notes="$(gh api "repos/$GH_REPO/check-runs/$job/annotations" --jq '.[].message')"
+              if ! grep -q 'not acquired by Runner' <<<"$notes"; then
+                  echo "job $job of run $id stopped for another reason"; exit 0
+              fi
+          done
+          echo "rerunning run $id after attempt $attempt"
+          gh run rerun "$id" --failed
