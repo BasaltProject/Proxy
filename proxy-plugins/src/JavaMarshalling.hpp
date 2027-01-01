@@ -5,7 +5,7 @@
 #include <basalt/proxy/plugins/JarDetector.hpp>
 #include <basalt/proxy/plugins/JavaAdapter.hpp>
 #include <basalt/wire/common/json/Json.hpp>
-#include <basalt/wire/shim/ShimHost.hpp>
+#include <basalt/wire/java/JavaMachine.hpp>
 #include <basalt/wire/text/ComponentJson.hpp>
 
 #include <algorithm>
@@ -22,7 +22,7 @@ namespace basalt::proxy::plugins {
 namespace impl {
 
 using runtime::DecisionKind;
-using wire::shim::ShimHost;
+using wire::java::JavaMachine;
 
 struct PlayerRow {
     std::string name;

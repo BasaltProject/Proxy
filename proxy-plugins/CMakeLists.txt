@@ -35,10 +35,10 @@ basalt_module(proxy-plugins
     PRIVATE_DEPENDS basalt::proxy-plugins-lua-prelude
 )
 
-if(TARGET basalt::wire-shim)
+if(TARGET basalt::wire-java)
     target_sources(proxy-plugins PRIVATE src/JavaAdapter.cpp src/JavaHud.cpp src/JavaPermissions.cpp)
-    target_link_libraries(proxy-plugins PUBLIC basalt::wire-shim)
-    target_compile_definitions(proxy-plugins PUBLIC BASALT_HAS_SHIM=1)
+    target_link_libraries(proxy-plugins PUBLIC basalt::wire-java)
+    target_compile_definitions(proxy-plugins PUBLIC BASALT_HAS_JAVA=1)
 endif()
 
 basalt_test(proxy-plugins-test

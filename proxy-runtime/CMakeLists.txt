@@ -125,9 +125,9 @@ endif()
 # wire-io comes through the core already; naming it twice makes the linker say so.
 target_link_libraries(basalt-proxy PRIVATE basalt::proxy-runtime-core basalt::proxy-plugins basalt::proxy-remote
                       basalt::warnings basalt::sanitizers basalt::parity basalt::platform)
-if(TARGET basalt::wire-shim)
+if(TARGET basalt::wire-java)
     target_link_libraries(basalt-proxy PRIVATE basalt::stratum-bungee basalt::stratum-velocity)
-    target_compile_definitions(basalt-proxy PRIVATE BASALT_HAS_SHIM=1)
+    target_compile_definitions(basalt-proxy PRIVATE BASALT_HAS_JAVA=1)
 endif()
 set_target_properties(basalt-proxy PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin"

@@ -6,6 +6,10 @@
   "dependencies": [
     "c-ares",
     "doctest",
+    {
+      "name": "liblzma",
+      "platform": "android"
+    },
     "lua",
     "mbedtls",
     "monocypher",

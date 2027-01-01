@@ -14,7 +14,7 @@
 #include <cstdlib>
 #include <filesystem>
 
-#if defined(BASALT_HAS_SHIM)
+#if defined(BASALT_HAS_JAVA)
 #include <basalt/stratum/bungee/BungeeAdapter.hpp>
 #include <basalt/stratum/velocity/VelocityAdapter.hpp>
 #endif
@@ -66,9 +66,10 @@ PluginSetup makePluginSetup(const std::expected<config::ProxyConfig, std::string
     settings.luaInstructionsPerTurn = configuration->plugins.luaInstructionsPerTurn;
     settings.packetTimeout = std::chrono::milliseconds{configuration->plugins.packetTimeoutMs};
     settings.packetMaxBytes = configuration->plugins.packetMaxKib * 1024;
-#if defined(BASALT_HAS_SHIM)
+#if defined(BASALT_HAS_JAVA)
     proxy::plugins::JavaRuntimeOptions javaOptions;
     javaOptions.pluginsDirectory = settings.directory;
+    javaOptions.java = configuration->plugins.java;
     for (const auto& [id, platform] : configuration->plugins.javaPlatform)
         javaOptions.platforms.emplace(wire::common::placeholder::lowercaseAscii(id),
                                       platform == config::JavaPlatform::kBungee

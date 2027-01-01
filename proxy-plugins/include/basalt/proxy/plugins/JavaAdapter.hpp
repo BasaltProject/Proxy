@@ -2,6 +2,7 @@
 
 #include <basalt/proxy/plugins/JarDetector.hpp>
 #include <basalt/proxy/plugins/PluginHost.hpp>
+#include <basalt/wire/common/JavaChoice.hpp>
 
 #include <memory>
 #include <string>
@@ -13,6 +14,8 @@ struct JavaRuntimeOptions {
     std::string pluginsDirectory = "plugins";
     /// Holds shim/, bungee/ and velocity/ (a facade jar and a lib/ folder each); BASALT_SHIM_DIR overrides it.
     std::string runtimeDirectory = ".basalt";
+    /// Which Java runs them; the Shim in shim/ is the last resort.
+    wire::common::JavaChoice java;
     /// Which facade loads a jar that carries both descriptors.
     PlatformChoices platforms;
 };

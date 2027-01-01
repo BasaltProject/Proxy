@@ -19,12 +19,6 @@
 #include <basalt/proxy/config/RemoteConfig.hpp>
 #include <basalt/proxy/plugins/PluginHost.hpp>
 #include <basalt/proxy/remote/RemoteApi.hpp>
-#include <basalt/wire/holder/Host.hpp>
-#include <basalt/wire/holder/Supervisor.hpp>
-
-#include <cstdlib>
-#if defined(BASALT_HAS_SHIM)
-#endif
 #include <basalt/proxy/runtime/BuildInfo.hpp>
 #include <basalt/proxy/runtime/Cli.hpp>
 #include <basalt/proxy/runtime/CommandDispatcher.hpp>
@@ -33,9 +27,16 @@
 #include <basalt/wire/common/logging/Logger.hpp>
 #include <basalt/wire/common/logging/Panic.hpp>
 #include <basalt/wire/config/BasicPlaceholders.hpp>
+#include <basalt/wire/holder/Host.hpp>
+#include <basalt/wire/holder/Supervisor.hpp>
 #include <basalt/wire/io/ByteBuffer.hpp>
 #include <basalt/wire/io/LogFile.hpp>
 #include <basalt/wire/io/Platform.hpp>
+
+#include <cstdlib>
+#if defined(BASALT_HAS_JAVA)
+#include <basalt/wire/java/JavaMachine.hpp>
+#endif
 #include <basalt/wire/plugins/PacketNaming.hpp>
 #include <basalt/wire/plugins/PacketRegistry.hpp>
 #include <basalt/wire/protocol/PacketNames.hpp>
@@ -819,6 +820,12 @@ int run(const cliCommand::Run& command, const std::vector<std::string>& argument
         return 1;
     }
     logger.info([] { return std::string{"Proxy stopped."}; });
+#if defined(BASALT_HAS_JAVA)
+    if (wire::java::JavaMachine::leftRunning()) {
+        std::fflush(nullptr);
+        std::_Exit(0);
+    }
+#endif
     return 0;
 }
 

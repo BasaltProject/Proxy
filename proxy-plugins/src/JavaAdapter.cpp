@@ -1,6 +1,8 @@
 #include "JavaMarshalling.hpp"
 #include "JavaPermissions.hpp"
 
+#include <basalt/wire/java/JavaStart.hpp>
+
 namespace basalt::proxy::plugins {
 
 class JavaAdapter;
@@ -8,8 +10,8 @@ static JavaAdapter* gAdapters[2] = {nullptr, nullptr};
 
 class JavaAdapter final : public ForeignAdapter {
 public:
-    JavaAdapter(std::shared_ptr<ShimHost> shim, PluginHooks hooks, JavaSpec spec)
-        : shim_(std::move(shim)), hooks_(std::move(hooks)), spec_(std::move(spec)),
+    JavaAdapter(std::shared_ptr<JavaMachine> machine, PluginHooks hooks, JavaSpec spec)
+        : machine_(std::move(machine)), hooks_(std::move(hooks)), spec_(std::move(spec)),
           permissions_(
               hooks_, spec_.label, wire::permissions::kPriorityAdapter + (spec_.kind == ForeignKind::kBungee ? 10 : 0),
               [this](const std::string& player, const std::string& node, int rest) {
@@ -28,12 +30,12 @@ public:
 
     ~JavaAdapter() override {
         permissions_.retire();
-        if (JNIEnv* env = shim_->env()) {
+        if (JNIEnv* env = machine_->env()) {
             call(env, "shutdown", "()V",
                  [&](jclass facade, jmethodID method) { env->CallStaticVoidMethod(facade, method); });
         }
         gAdapters[spec_.slot] = nullptr;
-        const auto machine = std::move(shim_);
+        const auto machine = std::move(machine_);
         if (machine.use_count() == 1) {
             machine->beginShutdown();
             machine->destroy();
@@ -41,7 +43,7 @@ public:
     }
 
     [[nodiscard]] std::expected<void, std::string> boot(const std::string& folder, const std::string& jars) {
-        JNIEnv* env = shim_->env();
+        JNIEnv* env = machine_->env();
         if (env == nullptr)
             return std::unexpected("the Java machine has no environment for this thread");
         jclass natives = env->FindClass(spec_.natives.c_str());
@@ -71,7 +73,7 @@ public:
 
     [[nodiscard]] std::vector<ForeignPlugin> plugins() const override {
         std::vector<ForeignPlugin> found;
-        JNIEnv* env = shim_->env();
+        JNIEnv* env = machine_->env();
         if (env == nullptr)
             return found;
         const auto rows = callStrings(env, "plugins");
@@ -83,14 +85,14 @@ public:
     }
 
     [[nodiscard]] std::vector<std::string> commands() const override {
-        JNIEnv* env = shim_->env();
+        JNIEnv* env = machine_->env();
         return env == nullptr ? std::vector<std::string>{} : callStrings(env, "commands");
     }
 
     [[nodiscard]] bool decides(DecisionKind) const override { return true; }
 
     [[nodiscard]] std::optional<runtime::DecisionResult> decide(const runtime::DecisionRequest& request) override {
-        JNIEnv* env = shim_->env();
+        JNIEnv* env = machine_->env();
         if (env == nullptr)
             return std::nullopt;
         const char* kind = "login";
@@ -172,7 +174,7 @@ public:
             kind = "settings";
         else if (event.kind == Kind::kResourcePack)
             kind = "pack";
-        JNIEnv* env = shim_->env();
+        JNIEnv* env = machine_->env();
         if (kind != nullptr && env != nullptr) {
             std::vector<std::string> fields{
                 event.player, event.uuid,   event.backend, event.address, std::to_string(event.port),
@@ -210,7 +212,7 @@ public:
 
     [[nodiscard]] bool message(std::string_view player, std::string_view channel, std::span<const std::uint8_t> data,
                                bool fromBackend) override {
-        JNIEnv* env = shim_->env();
+        JNIEnv* env = machine_->env();
         if (env == nullptr)
             return false;
         bool cancelled = false;
@@ -230,7 +232,7 @@ public:
     }
 
     [[nodiscard]] bool console(std::string_view line) override {
-        JNIEnv* env = shim_->env();
+        JNIEnv* env = machine_->env();
         if (env == nullptr)
             return false;
         bool handled = false;
@@ -344,7 +346,7 @@ private:
     }
 
     [[nodiscard]] int providedPermission(const std::string& player, const std::string& node, int rest) const {
-        JNIEnv* env = shim_->env();
+        JNIEnv* env = machine_->env();
         int answer = -1;
         if (env == nullptr)
             return answer;
@@ -362,7 +364,7 @@ private:
     }
 
     [[nodiscard]] std::optional<std::string> providedMeta(const std::string& player, const std::string& key) const {
-        JNIEnv* env = shim_->env();
+        JNIEnv* env = machine_->env();
         std::optional<std::string> answer;
         if (env == nullptr)
             return answer;
@@ -672,7 +674,7 @@ private:
             gAdapters[Slot]->channels_.erase(text(env, name));
     }
 
-    std::shared_ptr<ShimHost> shim_;
+    std::shared_ptr<JavaMachine> machine_;
     PluginHooks hooks_;
     JavaSpec spec_;
     mutable std::mutex mutex_;
@@ -719,9 +721,11 @@ std::unique_ptr<ForeignAdapter> createJavaAdapter(const JavaRuntimeOptions& opti
         fs::remove_all(facadeRoot / kStagedJarsFolder, ignored);
         return nullptr;
     }
-    static std::weak_ptr<ShimHost> weak;
+    static std::weak_ptr<JavaMachine> weak;
     auto shared = weak.lock();
     if (!shared) {
+        wire::java::JavaStartRequest request{
+            .choice = options.java, .cache = root / "java", .classpath = {}, .hotspotOptions = {}, .shim = {}};
 #if defined(__APPLE__)
         const fs::path libjvm = root / "shim" / "libjvm.dylib";
 #elif defined(_WIN32)
@@ -730,13 +734,9 @@ std::unique_ptr<ForeignAdapter> createJavaAdapter(const JavaRuntimeOptions& opti
         const fs::path libjvm = root / "shim" / "libjvm.so";
 #endif
         const fs::path boot = root / "shim" / "classpath.jar";
-        for (const fs::path& needed : {libjvm, boot}) {
-            if (!fs::exists(needed)) {
-                log("Java plugins are present but " + needed.string() + " is missing.");
-                return nullptr;
-            }
+        if (fs::exists(libjvm) && fs::exists(boot)) {
+            request.shim = wire::java::ShimFiles{libjvm.string(), boot.string()};
         }
-        wire::shim::ShimOptions shimOptions{.libjvm = libjvm.string(), .bootClasspath = boot.string(), .classpath = {}};
         const std::pair<ForeignKind, std::pair<const char*, const char*>> kinds[] = {
             {ForeignKind::kBungee, {"bungee", "basalt-bungee.jar"}},
             {ForeignKind::kVelocity, {"velocity", "basalt-velocity.jar"}}};
@@ -748,21 +748,21 @@ std::unique_ptr<ForeignAdapter> createJavaAdapter(const JavaRuntimeOptions& opti
                 log(facade.string() + " is missing.");
                 continue;
             }
-            shimOptions.classpath.push_back(facade.string());
+            request.classpath.push_back(facade.string());
             std::vector<std::string> libraries;
             std::error_code error;
             for (const auto& entry : fs::directory_iterator{root / names.first / "lib", error})
                 if (entry.path().extension() == ".jar")
                     libraries.push_back(entry.path().string());
             std::ranges::sort(libraries);
-            shimOptions.classpath.insert(shimOptions.classpath.end(), libraries.begin(), libraries.end());
+            request.classpath.insert(request.classpath.end(), libraries.begin(), libraries.end());
         }
-        auto shim = ShimHost::create(shimOptions);
-        if (!shim) {
-            log("could not start the Java machine: " + shim.error());
+        auto machine = wire::java::startJava(request, wire::common::Logger{spec.logName});
+        if (!machine) {
+            log("could not start the Java machine: " + machine.error());
             return nullptr;
         }
-        shared = std::move(*shim);
+        shared = std::move(*machine);
         weak = shared;
     }
     const auto staged = stageJars(jars, spec.kind, facadeRoot);
