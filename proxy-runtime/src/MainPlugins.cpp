@@ -16,6 +16,7 @@
 
 #if defined(BASALT_HAS_JAVA)
 #include <basalt/stratum/bungee/BungeeAdapter.hpp>
+#include <basalt/stratum/proxy/ProxyEmbedded.hpp>
 #include <basalt/stratum/velocity/VelocityAdapter.hpp>
 #endif
 
@@ -77,6 +78,8 @@ PluginSetup makePluginSetup(const std::expected<config::ProxyConfig, std::string
                                           : proxy::plugins::ForeignKind::kVelocity);
     if (const char* shimDirectory = std::getenv("BASALT_SHIM_DIR"))
         javaOptions.runtimeDirectory = shimDirectory;
+    else
+        javaOptions.facades = stratum::proxy_runtime::embeddedFacades();
     settings.adapters.push_back([javaOptions](const proxy::plugins::PluginHooks& hooks) {
         return stratum::bungee::createBungeeAdapter(javaOptions, hooks);
     });

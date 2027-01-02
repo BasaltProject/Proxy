@@ -1,5 +1,6 @@
 #include "JavaMarshalling.hpp"
 #include "JavaPermissions.hpp"
+#include "JavaRuntimeFiles.hpp"
 
 #include <basalt/wire/java/JavaStart.hpp>
 
@@ -737,26 +738,29 @@ std::unique_ptr<ForeignAdapter> createJavaAdapter(const JavaRuntimeOptions& opti
         if (fs::exists(libjvm) && fs::exists(boot)) {
             request.shim = wire::java::ShimFiles{libjvm.string(), boot.string()};
         }
-        const std::pair<ForeignKind, std::pair<const char*, const char*>> kinds[] = {
-            {ForeignKind::kBungee, {"bungee", "basalt-bungee.jar"}},
-            {ForeignKind::kVelocity, {"velocity", "basalt-velocity.jar"}}};
-        for (const auto& [kind, names] : kinds) {
-            if (!has(kind))
+
+        struct Facade {
+            ForeignKind kind;
+            const char* folder;
+            const char* jar;
+            const JavaFacade& embedded;
+        };
+
+        const Facade facades[] = {
+            {ForeignKind::kBungee, "bungee", "basalt-bungee.jar", options.facades.bungee},
+            {ForeignKind::kVelocity, "velocity", "basalt-velocity.jar", options.facades.velocity}};
+        for (const Facade& facade : facades) {
+            if (!has(facade.kind))
                 continue;
-            const fs::path facade = root / names.first / names.second;
-            if (!fs::exists(facade)) {
-                log(facade.string() + " is missing.");
+            auto classpath = prepareFacade(facade.embedded, root / facade.folder, facade.jar, log);
+            if (!classpath) {
+                log(classpath.error());
                 continue;
             }
-            request.classpath.push_back(facade.string());
-            std::vector<std::string> libraries;
-            std::error_code error;
-            for (const auto& entry : fs::directory_iterator{root / names.first / "lib", error})
-                if (entry.path().extension() == ".jar")
-                    libraries.push_back(entry.path().string());
-            std::ranges::sort(libraries);
-            request.classpath.insert(request.classpath.end(), libraries.begin(), libraries.end());
+            request.classpath.insert(request.classpath.end(), classpath->begin(), classpath->end());
         }
+        if (request.classpath.empty())
+            return nullptr;
         auto machine = wire::java::startJava(request, wire::common::Logger{spec.logName});
         if (!machine) {
             log("could not start the Java machine: " + machine.error());

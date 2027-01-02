@@ -99,14 +99,16 @@ jobs:
         env:
           VERSION: ${{ needs.plan.outputs.version }}
         run: |
-          docker run --rm -e VERSION -e CCACHE_DIR=/src/build/musl-ccache -e CCACHE_MAXSIZE=1200M -v "$PWD:/src" -w /src alpine:3.22 sh -ec '
-            apk add --no-cache ccache cmake ninja clang20 lld20 libc++-dev libc++-static llvm-libunwind-dev llvm-libunwind-static gcc g++ musl-dev linux-headers file binutils git curl zip unzip tar pkgconf
+          docker run --rm -e VERSION -e CCACHE_DIR=/src/build/musl-ccache -e CCACHE_MAXSIZE=1200M -v "$PWD:/src" -w /src alpine:3.23 sh -ec '
+            apk add --no-cache ccache cmake ninja clang20 lld20 libc++-dev libc++-static llvm-libunwind-dev llvm-libunwind-static gcc g++ musl-dev linux-headers file binutils bash git curl zip unzip tar pkgconf openjdk25-jdk
+            export JAVA_HOME=/usr/lib/jvm/default-jvm PATH=/usr/lib/jvm/default-jvm/bin:$PATH
             ccache --zero-stats
             trap ".github/scripts/report-ccache.sh build/musl-ccache-summary.md" EXIT
             cmake --preset linux-musl -DCMAKE_C_COMPILER=clang-20 -DCMAKE_CXX_COMPILER=clang++-20 \
-              -DCMAKE_CXX_FLAGS=-stdlib=libc++ "-DCMAKE_EXE_LINKER_FLAGS=-nostdlib++ -fuse-ld=lld" \
-              "-DCMAKE_CXX_STANDARD_LIBRARIES=-lc++ -lc++abi -lunwind" \
+              -DCMAKE_CXX_FLAGS=-stdlib=libc++ "-DCMAKE_EXE_LINKER_FLAGS=-nostdlib++ -fuse-ld=lld -static-libgcc" \
+              "-DCMAKE_CXX_STANDARD_LIBRARIES=-Wl,-Bstatic -lc++ -lc++abi -lunwind -latomic -Wl,-Bdynamic" \
               -DCMAKE_TRY_COMPILE_PLATFORM_VARIABLES=CMAKE_CXX_STANDARD_LIBRARIES \
+              -DSTRATUM_PROXY_FACADES=ON \
               "-DBASALT_VERSION=$VERSION"
             cmake --build --preset linux-musl --target wire-common-test wire-io-test --parallel 4
             ctest --preset linux-musl -R "^(wire-common-test|wire-io-test)$" --timeout 120
@@ -114,8 +116,8 @@ jobs:
             ctest --preset linux-musl --timeout 300
             for binary in build/linux-musl/bin/*; do
               file "$binary"
-              if readelf -l "$binary" | grep -q INTERP; then exit 1; fi
-              if readelf -d "$binary" | grep -q NEEDED; then exit 1; fi
+              # Only musl itself may stay dynamic, because Java plugins have to dlopen a Java machine
+              if readelf -d "$binary" | grep NEEDED | grep -v "libc.musl"; then exit 1; fi
               .github/scripts/smoke-binary.sh "$binary"
             done
           '
@@ -199,7 +201,7 @@ jobs:
       - uses: actions/setup-java@v6
         with:
           distribution: temurin
-          java-version: '17'
+          java-version: '25'
       - uses: android-actions/setup-android@v4
       - name: Install the Android NDK
         run: |
@@ -208,7 +210,7 @@ jobs:
       - name: Configure
         env:
           VERSION: ${{ needs.plan.outputs.version }}
-        run: cmake --preset "${{ matrix.preset }}" "-DBASALT_VERSION=$VERSION"
+        run: cmake --preset "${{ matrix.preset }}" -DSTRATUM_PROXY_FACADES=ON "-DBASALT_VERSION=$VERSION"
       - name: Build the executable and platform tests
         run: cmake --build "build/${{ matrix.preset }}" --target basalt-proxy wire-common-test wire-io-test wire-auth-test proxy-config-test proxy-plugins-test proxy-runtime-cli-test proxy-runtime-network-test proxy-runtime-admission-test proxy-runtime-session-test proxy-runtime-backend-selection-test proxy-runtime-backend-login-test --parallel 4
       - name: Check the Android executable
@@ -271,6 +273,11 @@ jobs:
           ref: ${{ inputs.ref }}
       - uses: lukka/get-cmake@latest
         if: matrix.cross
+      - uses: actions/setup-java@v6
+        if: matrix.cross
+        with:
+          distribution: temurin
+          java-version: '25'
       - uses: hendrikmuhs/ccache-action@v1
         if: matrix.cross
         with:
@@ -305,7 +312,7 @@ jobs:
             -DCMAKE_ASM_COMPILER=clang-19 -DCMAKE_ASM_COMPILER_TARGET=aarch64-unknown-freebsd14.5 \
             -DCMAKE_FIND_ROOT_PATH_MODE_PROGRAM=NEVER \
             -DCMAKE_FIND_ROOT_PATH_MODE_LIBRARY=ONLY -DCMAKE_FIND_ROOT_PATH_MODE_INCLUDE=ONLY \
-            -DCMAKE_FIND_ROOT_PATH_MODE_PACKAGE=ONLY "-DBASALT_VERSION=$VERSION"
+            -DCMAKE_FIND_ROOT_PATH_MODE_PACKAGE=ONLY -DSTRATUM_PROXY_FACADES=ON "-DBASALT_VERSION=$VERSION"
       - name: Cross-build the executable and all tests
         if: matrix.cross
         run: |
@@ -333,7 +340,7 @@ jobs:
           envs: VERSION CCACHE_DIR CCACHE_MAXSIZE
           cpu: 4
           mem: 8192
-          prepare: ${{ matrix.cross && 'pkg install -y cmake git curl zip unzip' || 'pkg install -y ccache cmake ninja git curl zip unzip pkgconf patchelf && ln -sf /usr/local/bin/pkgconf /usr/local/bin/pkg-config' }}
+          prepare: ${{ matrix.cross && 'pkg install -y cmake git curl zip unzip' || 'pkg install -y ccache cmake ninja bash openjdk25 git curl zip unzip pkgconf patchelf && ln -sf /usr/local/bin/pkgconf /usr/local/bin/pkg-config' }}
           run: |
             set -eu
             if [ "${{ matrix.cross }}" = false ]; then
@@ -343,6 +350,7 @@ jobs:
                   -DCMAKE_EXE_LINKER_FLAGS=-nostdlib++ \
                   -DCMAKE_TRY_COMPILE_PLATFORM_VARIABLES=CMAKE_CXX_STANDARD_LIBRARIES \
                   "-DCMAKE_CXX_STANDARD_LIBRARIES=/usr/lib/libc++.a /usr/lib/libcxxrt.a -lpthread" \
+                  -DSTRATUM_PROXY_FACADES=ON \
                   "-DBASALT_VERSION=$VERSION"
                 cmake --build --preset freebsd --target wire-common-test wire-io-test --parallel 4
                 ctest --preset freebsd -R '^(wire-common-test|wire-io-test)$' --timeout 120

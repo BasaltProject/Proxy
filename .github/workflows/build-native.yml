@@ -38,6 +38,11 @@ jobs:
           submodules: true
           ref: ${{ inputs.ref }}
 
+      - uses: actions/setup-java@v6
+        with:
+          distribution: ${{ inputs.target == 'Windows-arm64' && 'microsoft' || 'temurin' }}
+          java-version: '25'
+
       - name: Install the toolchain
         uses: lukka/get-cmake@latest
 
@@ -63,7 +68,7 @@ jobs:
 
       - name: Configure
         shell: bash
-        run: eval cmake --preset release -DCMAKE_BUILD_TYPE=Release "-DBASALT_VERSION=${{ inputs.version }}" $BASALT_CMAKE_ARGS
+        run: eval cmake --preset release -DCMAKE_BUILD_TYPE=Release -DSTRATUM_PROXY_FACADES=ON "-DBASALT_VERSION=${{ inputs.version }}" $BASALT_CMAKE_ARGS
 
       - name: Build
         shell: bash

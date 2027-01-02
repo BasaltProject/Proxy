@@ -91,7 +91,7 @@
     {
       "name": "linux-musl",
       "inherits": "release",
-      "displayName": "Linux musl, static native host target",
+      "displayName": "Linux musl, native host target (static without Java plugins)",
       "cacheVariables": {
         "BASALT_LINUX_MUSL": "ON",
         "CMAKE_BUILD_TYPE": "Release"

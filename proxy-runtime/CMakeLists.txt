@@ -126,7 +126,7 @@ endif()
 target_link_libraries(basalt-proxy PRIVATE basalt::proxy-runtime-core basalt::proxy-plugins basalt::proxy-remote
                       basalt::warnings basalt::sanitizers basalt::parity basalt::platform)
 if(TARGET basalt::wire-java)
-    target_link_libraries(basalt-proxy PRIVATE basalt::stratum-bungee basalt::stratum-velocity)
+    target_link_libraries(basalt-proxy PRIVATE basalt::stratum-bungee basalt::stratum-velocity basalt::stratum-proxy)
     target_compile_definitions(basalt-proxy PRIVATE BASALT_HAS_JAVA=1)
 endif()
 set_target_properties(basalt-proxy PROPERTIES

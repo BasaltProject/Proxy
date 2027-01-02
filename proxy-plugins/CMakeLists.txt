@@ -36,8 +36,9 @@ basalt_module(proxy-plugins
 )
 
 if(TARGET basalt::wire-java)
-    target_sources(proxy-plugins PRIVATE src/JavaAdapter.cpp src/JavaHud.cpp src/JavaPermissions.cpp)
-    target_link_libraries(proxy-plugins PUBLIC basalt::wire-java)
+    target_sources(proxy-plugins PRIVATE src/JavaAdapter.cpp src/JavaHud.cpp src/JavaPermissions.cpp
+                                         src/JavaRuntimeFiles.cpp)
+    target_link_libraries(proxy-plugins PUBLIC basalt::wire-java PRIVATE basalt::wire-auth)
     target_compile_definitions(proxy-plugins PUBLIC BASALT_HAS_JAVA=1)
 endif()
 
