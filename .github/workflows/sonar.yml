@@ -18,7 +18,7 @@ jobs:
           fetch-depth: 0
           submodules: true
       - name: Install the toolchain
-        uses: lukka/get-cmake@16e8153a8b4918849d92aad131befe67a3705daa # latest
+        uses: lukka/get-cmake@bfa51c43844b33e09e8759b33b95d6b66f879944 # latest
       - name: Install ccache
         uses: hendrikmuhs/ccache-action@5ebbd400eff9e74630f759d94ddd7b6c26299639 # v1
         with:
