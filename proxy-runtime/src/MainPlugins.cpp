@@ -5,7 +5,6 @@
 #include <basalt/wire/common/logging/Logger.hpp>
 #include <basalt/wire/common/placeholder/Placeholders.hpp>
 #include <basalt/wire/io/ByteBuffer.hpp>
-#include <basalt/wire/io/FileIO.hpp>
 #include <basalt/wire/protocol/PacketNames.hpp>
 #include <basalt/wire/protocol/play/ChatPackets.hpp>
 #include <basalt/wire/protocol/play/CommandPackets.hpp>
@@ -51,19 +50,15 @@ void warnRetiredPluginFiles(std::string_view configDirectory, const wire::common
         });
 }
 
-std::unique_ptr<wire::market::MarketDesk> makeMarketDesk(const config::PluginsConfig& settings,
-                                                         std::atomic<plugins::PluginHost*>& host) {
+std::unique_ptr<wire::market::MarketDesk> makeMarketDesk(std::atomic<plugins::PluginHost*>& host) {
     using wire::market::Line;
     using wire::market::Tone;
-    wire::market::MarketSettings market{.url = settings.marketplace,
+    wire::market::MarketSettings market{.url = "https://basaltmc.org",
                                         .product = "proxy",
                                         .extension = ".bppkg",
                                         .directory = std::string{config::PluginsConfig::kDirectory},
                                         .stateFile = ".basalt/marketplace.json",
-                                        .trustPem =
-                                            settings.marketplaceCaFile.empty()
-                                                ? std::string{}
-                                                : wire::io::fileIO::readText(settings.marketplaceCaFile).value_or(""),
+                                        .trustPem = {},
                                         .transport = {}};
     return std::make_unique<wire::market::MarketDesk>(
         std::move(market), [&host](const std::vector<std::string>& ids, const wire::market::Say& say) {

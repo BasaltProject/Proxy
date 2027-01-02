@@ -149,10 +149,6 @@ struct PluginsConfig {
     std::int64_t packetTimeoutMs = 25;
     std::int64_t luaInstructionsPerTurn = 250000;
     wire::common::JavaChoice java;
-    /// Where `/plugins install` downloads from. Empty turns those commands off.
-    std::string marketplace = "https://basaltmc.org";
-    /// A file with the CA to trust for the marketplace, for one behind a private authority.
-    std::string marketplaceCaFile;
     /// Plugin id (or jar file name) to the facade that loads a jar carrying both Java descriptors; Velocity otherwise.
     std::map<std::string, JavaPlatform, std::less<>> javaPlatform;
 

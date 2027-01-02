@@ -29,8 +29,7 @@ struct PluginSetup {
 void warnRetiredPluginFiles(std::string_view configDirectory, const wire::common::Logger& logger);
 
 /// Plugins it installs are loaded by reloading the host, once there is one.
-std::unique_ptr<wire::market::MarketDesk> makeMarketDesk(const config::PluginsConfig& settings,
-                                                         std::atomic<plugins::PluginHost*>& host);
+std::unique_ptr<wire::market::MarketDesk> makeMarketDesk(std::atomic<plugins::PluginHost*>& host);
 
 PluginSetup makePluginSetup(const std::expected<config::ProxyConfig, std::string>& configuration,
                             std::expected<ProxyRuntime, std::string>& runtime,

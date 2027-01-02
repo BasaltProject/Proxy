@@ -248,8 +248,8 @@ int run(const cliCommand::Run& command, const std::vector<std::string>& argument
     dispatcher.configure(std::make_shared<const wire::config::CommandsConfig>(std::move(*commandsConfig)));
     // Declared before the commands that use it, and closed below before the plugins go away.
     std::unique_ptr<wire::market::MarketDesk> market;
-    if (configuration->plugins.enabled && !configuration->plugins.marketplace.empty())
-        market = detail::makeMarketDesk(configuration->plugins, pluginHost);
+    if (configuration->plugins.enabled)
+        market = detail::makeMarketDesk(pluginHost);
     detail::CommandService commandService{dispatcher, messages};
     commandService.consoleFallback([&pluginHost](std::string_view line) {
         auto* host = pluginHost.load(std::memory_order_acquire);
