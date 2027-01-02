@@ -171,6 +171,8 @@ public:
     /// Names of the loaded plugins.
     [[nodiscard]] std::vector<std::string> names();
 
+    [[nodiscard]] bool isLoaded(std::string_view id);
+
     /// Starts a decision on the plugin thread; false when no plugin decides it, so the caller goes on at once.
     [[nodiscard]] bool decide(runtime::DecisionRequest request);
 

@@ -5,6 +5,7 @@
 #include <basalt/wire/common/logging/Logger.hpp>
 #include <basalt/wire/common/placeholder/Placeholders.hpp>
 #include <basalt/wire/io/ByteBuffer.hpp>
+#include <basalt/wire/io/FileIO.hpp>
 #include <basalt/wire/protocol/PacketNames.hpp>
 #include <basalt/wire/protocol/play/ChatPackets.hpp>
 #include <basalt/wire/protocol/play/CommandPackets.hpp>
@@ -47,6 +48,34 @@ void warnRetiredPluginFiles(std::string_view configDirectory, const wire::common
         logger.warn([&oldDatabase] {
             return oldDatabase + " holds plugin data from an older version and is no longer read: plugin data now " +
                    "lives in " + std::string{config::PluginsConfig::kDatabase} + ". It is left as it is.";
+        });
+}
+
+std::unique_ptr<wire::market::MarketDesk> makeMarketDesk(const config::PluginsConfig& settings,
+                                                         std::atomic<plugins::PluginHost*>& host) {
+    using wire::market::Line;
+    using wire::market::Tone;
+    wire::market::MarketSettings market{.url = settings.marketplace,
+                                        .product = "proxy",
+                                        .extension = ".bppkg",
+                                        .directory = std::string{config::PluginsConfig::kDirectory},
+                                        .stateFile = ".basalt/marketplace.json",
+                                        .trustPem =
+                                            settings.marketplaceCaFile.empty()
+                                                ? std::string{}
+                                                : wire::io::fileIO::readText(settings.marketplaceCaFile).value_or(""),
+                                        .transport = {}};
+    return std::make_unique<wire::market::MarketDesk>(
+        std::move(market), [&host](const std::vector<std::string>& ids, const wire::market::Say& say) {
+            auto* running = host.load(std::memory_order_acquire);
+            if (running == nullptr) {
+                return;
+            }
+            static_cast<void>(running->reload());
+            for (const std::string& id : ids) {
+                say(running->isLoaded(id) ? Line{Tone::Good, "Loaded " + id + "."}
+                                          : Line{Tone::Bad, id + " did not load; the log says why."});
+            }
         });
 }
 

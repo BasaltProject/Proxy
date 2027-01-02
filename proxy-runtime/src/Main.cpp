@@ -246,6 +246,10 @@ int run(const cliCommand::Run& command, const std::vector<std::string>& argument
                            backendNames, [&permissions] { return permissions.groupNames(); }}};
     dispatcher.renderCustomWith([&messages](std::string_view text) { return messages.fill(text); });
     dispatcher.configure(std::make_shared<const wire::config::CommandsConfig>(std::move(*commandsConfig)));
+    // Declared before the commands that use it, and closed below before the plugins go away.
+    std::unique_ptr<wire::market::MarketDesk> market;
+    if (configuration->plugins.enabled && !configuration->plugins.marketplace.empty())
+        market = detail::makeMarketDesk(configuration->plugins, pluginHost);
     detail::CommandService commandService{dispatcher, messages};
     commandService.consoleFallback([&pluginHost](std::string_view line) {
         auto* host = pluginHost.load(std::memory_order_acquire);
@@ -586,6 +590,8 @@ int run(const cliCommand::Run& command, const std::vector<std::string>& argument
         auto* host = pluginHost.load(std::memory_order_acquire);
         return host != nullptr ? host->names() : std::vector<std::string>{};
     };
+    environment.market = market.get();
+    environment.tellConsole = consoleSource.reply;
     environment.enforceWhitelist = [&enforceWhitelist] { return enforceWhitelist.load(std::memory_order_relaxed); };
     detail::registerBuiltinCommands(environment);
     detail::warnRetiredPluginFiles(command.configDirectory, logger);
@@ -806,6 +812,8 @@ int run(const cliCommand::Run& command, const std::vector<std::string>& argument
     console.join();
     bedrockPlayers.store(nullptr, std::memory_order_release);
     bedrock.reset();
+    if (market)
+        market->close();
     pluginHost.store(nullptr, std::memory_order_release);
     plugins.reset();
     signals.request_stop();

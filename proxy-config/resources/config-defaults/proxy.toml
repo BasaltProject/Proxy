@@ -197,6 +197,10 @@ java = "auto"
 # Options for that Java, such as ["-Xmx1G"]. Basalt Shim ignores them.
 java-options = []
 
+# Where /plugins search, install, update and login look for published plugins. Nothing is contacted until one of them is
+# used. Empty turns them off.
+marketplace = "https://basaltmc.org"
+
 # What each plugin may reach beyond its own sandbox: "commands" runs as the console, "network" talks past the client,
 # "packets" sees and edits relayed packets. A plugin that needs one and is not listed here gets a denied result.
 # Entries go below the header.

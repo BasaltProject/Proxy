@@ -209,7 +209,7 @@ std::expected<ProxyConfig, std::string> fromToml(const detail::TomlTable& proxy,
     const auto* plugins = reader.child(proxy, "plugins");
     reader.keys(plugins,
                 {"enabled", "queue-size", "allow", "packet-max-kib", "packet-timeout-ms", "lua-instructions-per-turn",
-                 "java", "java-options", "java-platform"},
+                 "java", "java-options", "java-platform", "marketplace", "marketplace-ca-file"},
                 "plugins.");
     reader.scalar(plugins, "enabled", result.plugins.enabled, "plugins.");
     reader.integer(plugins, "queue-size", result.plugins.queueSize, 1, 65536, "plugins.");
@@ -221,6 +221,10 @@ std::expected<ProxyConfig, std::string> fromToml(const detail::TomlTable& proxy,
     if (!wire::common::JavaChoice::isValid(result.plugins.java.runtime))
         reader.fail("plugins.java", "must be auto, system, download, shim or the absolute path of a Java home");
     reader.stringList(plugins, "java-options", result.plugins.java.options, "plugins.");
+    reader.scalar(plugins, "marketplace", result.plugins.marketplace, "plugins.");
+    if (!result.plugins.marketplace.empty() && !result.plugins.marketplace.starts_with("https://"))
+        reader.fail("plugins.marketplace", "must start with https:// or be empty");
+    reader.scalar(plugins, "marketplace-ca-file", result.plugins.marketplaceCaFile, "plugins.");
     if (const auto* allow = plugins ? reader.child(*plugins, "allow") : nullptr) {
         for (const auto& id : allow->keys()) {
             auto names = reader.strings(allow->find(id), "plugins.allow." + id);
