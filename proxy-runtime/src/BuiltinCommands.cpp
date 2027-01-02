@@ -230,12 +230,15 @@ void registerBuiltinCommands(const CommandEnvironment& environment) {
                 context.fail();
         }));
 
-    add(env, "plugins", "Lists the loaded plugins.",
-        Node::literal("plugins").executes([env](const CommandContext& context) {
-            const auto names = env.plugins ? env.plugins() : std::vector<std::string>{};
-            context.reply(env.messages->command("plugins",
-                                                {{"count", std::to_string(names.size())}, {"plugins", joined(names)}}));
-        }),
+    Node plugins = Node::literal("plugins");
+    plugins.executes([env](const CommandContext& context) {
+        const auto names = env.plugins ? env.plugins() : std::vector<std::string>{};
+        context.reply(
+            env.messages->command("plugins", {{"count", std::to_string(names.size())}, {"plugins", joined(names)}}));
+    });
+    if (env.market != nullptr)
+        addMarketCommands(plugins, env);
+    add(env, "plugins", "Lists the loaded plugins, and finds, installs and updates published ones.", std::move(plugins),
         {"pl"});
 
     const auto setOperator = [env](bool on) {

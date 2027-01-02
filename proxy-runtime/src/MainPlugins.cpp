@@ -50,6 +50,30 @@ void warnRetiredPluginFiles(std::string_view configDirectory, const wire::common
         });
 }
 
+std::unique_ptr<wire::market::MarketDesk> makeMarketDesk(std::atomic<plugins::PluginHost*>& host) {
+    using wire::market::Line;
+    using wire::market::Tone;
+    wire::market::MarketSettings market{.url = "https://basaltmc.org",
+                                        .product = "proxy",
+                                        .extension = ".bppkg",
+                                        .directory = std::string{config::PluginsConfig::kDirectory},
+                                        .stateFile = ".basalt/marketplace.json",
+                                        .trustPem = {},
+                                        .transport = {}};
+    return std::make_unique<wire::market::MarketDesk>(
+        std::move(market), [&host](const std::vector<std::string>& ids, const wire::market::Say& say) {
+            auto* running = host.load(std::memory_order_acquire);
+            if (running == nullptr) {
+                return;
+            }
+            static_cast<void>(running->reload());
+            for (const std::string& id : ids) {
+                say(running->isLoaded(id) ? Line{Tone::Good, "Loaded " + id + "."}
+                                          : Line{Tone::Bad, id + " did not load; the log says why."});
+            }
+        });
+}
+
 PluginSetup makePluginSetup(const std::expected<config::ProxyConfig, std::string>& configuration,
                             std::expected<ProxyRuntime, std::string>& runtime,
                             std::atomic<BedrockStatus*>& bedrockPlayers,

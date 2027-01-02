@@ -11,6 +11,11 @@ std::vector<std::string> PluginHost::names() {
     return result;
 }
 
+bool PluginHost::isLoaded(std::string_view id) {
+    std::lock_guard serial{reloadMutex_};
+    return installed_.contains(std::string{id});
+}
+
 std::vector<std::string> PluginHost::playersOn(std::string_view server) const {
     std::vector<std::string> names;
     for (const auto& [name, player] : roster_)

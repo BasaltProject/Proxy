@@ -7,6 +7,7 @@
 #include "PlayerDirectory.hpp"
 
 #include <basalt/proxy/runtime/CommandDispatcher.hpp>
+#include <basalt/wire/market/MarketDesk.hpp>
 
 #include <functional>
 #include <span>
@@ -50,6 +51,10 @@ struct CommandEnvironment {
     std::function<void()> stop;
     std::function<void()> restart;
     std::function<std::vector<std::string>()> plugins;
+    /// Null when plugins are off.
+    wire::market::MarketDesk* market = nullptr;
+    /// Prints to the console, for answers that arrive after a console command has returned.
+    std::function<void(std::string_view miniMessage)> tellConsole;
     std::function<bool()> enforceWhitelist;
 };
 
@@ -71,5 +76,7 @@ void ensureKnown(const CommandEnvironment& environment, const PlayerIdentity& pl
 
 void registerBuiltinCommands(const CommandEnvironment& environment);
 void registerAccessCommands(const CommandEnvironment& environment);
+/// Adds search, install, update, login and logout to `/plugins`.
+void addMarketCommands(CommandNode& plugins, const CommandEnvironment& environment);
 
 } // namespace basalt::proxy::runtime::detail
