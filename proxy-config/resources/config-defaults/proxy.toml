@@ -185,6 +185,18 @@ packet-timeout-ms = 25
 # Instructions a Lua script may run in one callback before it is stopped. Does not apply to compiled plugins.
 lua-instructions-per-turn = 250000
 
+# The Java that BungeeCord and Velocity plugins run on. Nothing Java is started or downloaded without one of those.
+#   "auto"      a Java 25 installed on this computer; else a portable one, downloaded once into .basalt/java;
+#               else Basalt Shim, which is much slower and only used when .basalt/shim holds it
+#   "system"    only an installed one, then Basalt Shim
+#   "download"  only the portable one, then Basalt Shim
+#   "shim"      only Basalt Shim
+# The full path of a Java home also works.
+java = "auto"
+
+# Options for that Java, such as ["-Xmx1G"]. Basalt Shim ignores them.
+java-options = []
+
 # What each plugin may reach beyond its own sandbox: "commands" runs as the console, "network" talks past the client,
 # "packets" sees and edits relayed packets. A plugin that needs one and is not listed here gets a denied result.
 # Entries go below the header.
